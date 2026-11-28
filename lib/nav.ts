@@ -194,6 +194,14 @@ const BARN_TODAY: DestinationGroup = {
       icon: "clock",
       roles: ADMIN,
     },
+    {
+      // Who owes the waiver, the intake and the handbook agreement (0033).
+      flag: "studentPaperwork",
+      href: "/manage/paperwork",
+      title: "Student paperwork",
+      icon: "document",
+      roles: ADMIN,
+    },
   ],
 };
 
@@ -429,6 +437,14 @@ export const SETTINGS_ADMIN_GROUP: DestinationGroup = {
       icon: "clock",
       roles: ADMIN,
     },
+    {
+      // Who owes the waiver, the intake and the handbook agreement (0033).
+      flag: "studentPaperwork",
+      href: "/manage/paperwork",
+      title: "Student paperwork",
+      icon: "document",
+      roles: ADMIN,
+    },
   ],
 };
 
@@ -465,6 +481,14 @@ export const SETTINGS_YOURS_GROUP: DestinationGroup = {
       title: "Forms",
       icon: "document",
       roles: ["parent"],
+    },
+    {
+      // The barn's own wording, in sections; the admin edits it here (0033).
+      flag: "studentPaperwork",
+      href: "/more/handbook",
+      title: "Barn handbook",
+      icon: "document",
+      roles: ALL,
     },
   ],
 };

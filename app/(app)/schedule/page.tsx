@@ -28,6 +28,7 @@ import { WeekView, weekStart } from "@/components/WeekView";
 import { headers } from "next/headers";
 import { addBarnDays, barnToday, formatBarnDayLabel } from "@/lib/dates";
 import { featureEnabled } from "@/config/barn";
+import { ridersWithoutWaiver } from "@/lib/paperwork";
 import type { Role } from "@/lib/types";
 import { cancelInstance, restoreInstance } from "./actions";
 
@@ -176,6 +177,8 @@ async function DayBody({ date, role }: { date: string; role: Role }) {
   const levelOptions = levels.map((l) => ({ id: l.id, name: l.name }));
   const instructorNames = nameMap(people);
   const riderNames = new Map(riders.map((r) => [r.id, r.name]));
+  // Empty while `studentPaperwork` is off (and on any read error).
+  const noWaiver = await ridersWithoutWaiver();
   const instructorOptions = people.map((p) => ({ id: p.id, name: p.full_name ?? "Unnamed" }));
 
   const bookingsByInstance = new Map<string, typeof bookings>();
@@ -283,6 +286,7 @@ async function DayBody({ date, role }: { date: string; role: Role }) {
             }
             riders={bookingsByInstance.get(instance.id) ?? []}
             riderNames={riderNames}
+            noWaiver={noWaiver}
           >
             {isAdmin && (
               <div className="flex flex-col gap-2">

@@ -46,6 +46,34 @@ function SchemaField({
     );
   }
 
+  // An explicit Yes or No. Two radios, neither pre-selected: for consent,
+  // "not answered" must stay distinguishable from "no".
+  if (field.type === "yesno") {
+    return (
+      <fieldset className="flex flex-col gap-1.5">
+        <legend className="text-label font-medium text-ink">{field.label}</legend>
+        <div className="flex gap-2">
+          {(["yes", "no"] as const).map((option) => (
+            <label
+              key={option}
+              className="flex min-h-12 flex-1 items-center gap-3 rounded-control border border-line bg-surface px-3 text-body text-ink"
+            >
+              <input
+                type="radio"
+                name={name}
+                value={option}
+                required={field.required}
+                defaultChecked={value === option}
+                className="size-5 shrink-0 accent-[var(--accent)]"
+              />
+              {option === "yes" ? "Yes" : "No"}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+    );
+  }
+
   if (field.type === "textarea") {
     return (
       <Field label={field.label} htmlFor={id} optional={!field.required}>
@@ -106,7 +134,13 @@ export function FormFill({
                     ? answers[field.key] === true
                       ? "Yes"
                       : "No"
-                    : String(answers[field.key] ?? "—")}
+                    : field.type === "yesno"
+                      ? answers[field.key] === "yes"
+                        ? "Yes"
+                        : answers[field.key] === "no"
+                          ? "No"
+                          : "—"
+                      : String(answers[field.key] ?? "—")}
                 </dd>
               </div>
             ))}

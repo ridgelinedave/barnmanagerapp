@@ -6,7 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getViewer } from "@/lib/session";
 import { DOCUMENTS_BUCKET, familyFolder, safeFileName } from "@/lib/documents";
 import { renderPdf, type PdfLine } from "@/lib/pdf";
-import { barn } from "@/config/barn";
+import { barn, featureEnabled } from "@/config/barn";
 import { fieldsOf, type FormSubmission, type FormTemplate } from "@/lib/types";
 
 /**
@@ -125,6 +125,12 @@ export async function signForm(_prev: FormState, formData: FormData): Promise<Fo
     .maybeSingle<FormTemplate>();
   if (!template) return { error: "That form is not available.", message: null };
 
+  // Signed outside the app. The database refuses this too (0033's guard);
+  // this is only the readable message.
+  if (template.kind === "external_signature") {
+    return { error: "This form is signed at the link, not here.", message: null };
+  }
+
   const answers = answersFrom(formData, template);
   const missing = missingRequired(answers, template);
   if (missing) return { error: `${missing} is required before you can sign.`, message: null };
@@ -140,6 +146,16 @@ export async function signForm(_prev: FormState, formData: FormData): Promise<Fo
   if (error) return { error: error.message, message: null };
 
   await storeSignedPdf(signed, template);
+
+  // A signed INTAKE fills the rider and client records (0033, flag
+  // `studentPaperwork`). On the client's own session with an empty accept
+  // list, apply_intake() fills only fields that are empty; anything that
+  // disagrees with what is on file waits for the admin. A failure here never
+  // undoes the signature — the admin's paperwork screen shows what is left.
+  if (featureEnabled("studentPaperwork") && template.kind === "intake") {
+    await supabase.rpc("apply_intake", { p_submission: signed.id, p_accept: [] });
+    revalidatePath("/manage/paperwork");
+  }
 
   revalidatePath("/more/forms");
   revalidatePath(`/more/forms/${id}`);
@@ -160,7 +176,17 @@ async function storeSignedPdf(submission: FormSubmission, template: FormTemplate
     for (const field of fieldsOf(template.schema)) {
       const value = submission.data?.[field.key];
       const rendered =
-        field.type === "checkbox" ? (value === true ? "Yes" : "No") : String(value ?? "");
+        field.type === "checkbox"
+          ? value === true
+            ? "Yes"
+            : "No"
+          : field.type === "yesno"
+            ? value === "yes"
+              ? "Yes"
+              : value === "no"
+                ? "No"
+                : ""
+            : String(value ?? "");
       lines.push({ text: `${field.label}: ${rendered || "—"}` });
     }
 

@@ -29,7 +29,8 @@ export type BarnFeatureFlag =
   | "lessonSeries"
   | "clientStatus"
   | "media"
-  | "academyAccess";
+  | "academyAccess"
+  | "studentPaperwork";
 
 /**
  * THE PRODUCT. Monarch is what this software is; a barn is a skin on it.
@@ -330,6 +331,21 @@ export const barn = {
     logoReversedSrc: null as string | null,
   },
 
+  /**
+   * New student paperwork (the `studentPaperwork` flag).
+   *
+   * The WAIVER is signed outside the app, at this link — Belle's own
+   * e-signature document. The app links to it and records that it was signed;
+   * the legal text is never copied into the app or the database.
+   * `label` is what the form is called on a client's Forms screen.
+   */
+  paperwork: {
+    waiver: {
+      label: "Waiver",
+      url: "https://esignatures.com/signl/2ea9e485-dfff-4c13-a2ff-ea5172fde6d1",
+    },
+  },
+
   /** Lesson durations offered by the template wizard (Phase 1). */
   lessons: { privateMin: 45, groupMin: 60 },
 
@@ -480,6 +496,18 @@ export const barn = {
      * menu (no entry hidden), but the DATABASE rule stays 0032's either way.
      */
     academyAccess: true,
+    /**
+     * New student paperwork: the externally signed waiver, the intake form
+     * that fills the rider and client records, the barn handbook and its
+     * acknowledgement, and the "No waiver" flag on lesson rows.
+     *
+     * OFF. Its migration (supabase/pending/20261128000100_student_paperwork.sql)
+     * is printed for audit and NOT applied; every screen and query behind this
+     * flag reads tables and columns that do not exist until it is. Turn it on
+     * only after that file is audited, applied, and `db:gate` is green with
+     * the assertions listed at its foot.
+     */
+    studentPaperwork: false,
   } satisfies Record<BarnFeatureFlag, boolean>,
 
   /**

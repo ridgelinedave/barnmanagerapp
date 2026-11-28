@@ -48,6 +48,7 @@ import {
 import { ageGroupFor, barnToday, formatBarnDateFull } from "@/lib/dates";
 import { inviteStatus } from "@/lib/invites";
 import { barn, featureEnabled } from "@/config/barn";
+import { mediaReleaseOf } from "@/lib/paperwork-defs";
 import type { Role } from "@/lib/types";
 
 export const metadata = { title: "Team and access" };
@@ -378,6 +379,10 @@ export default async function ManageTeamPage({
                           </div>
 
                           <ChipRow>
+                            {/* Beside the photo it governs (0033). */}
+                            {featureEnabled("studentPaperwork") && (
+                              <Chip value={mediaReleaseOf(rider).label} tone={mediaReleaseOf(rider).tone} />
+                            )}
                             {level ? (
                               <Chip label="Level" value={level} />
                             ) : (

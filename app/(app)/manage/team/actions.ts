@@ -6,6 +6,7 @@ import { getViewer } from "@/lib/session";
 import { adminCount } from "@/lib/team";
 import { isPermissionFlag, isRole, type Role } from "@/lib/types";
 import { barn, featureEnabled } from "@/config/barn";
+import { issuePacketTo } from "@/lib/paperwork";
 import { endOfZonedDay } from "@/lib/academy-access";
 import { MEDIA_BUCKETS, photoFromForm, photoProblem, removePhoto, uploadPhoto } from "@/lib/media";
 
@@ -226,11 +227,23 @@ export async function createFamily(_prev: TeamState, formData: FormData): Promis
   if (!name) return FAIL("Give the family a name.");
 
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data: created, error } = await supabase
     .from("families")
-    .insert({ name, notes: optional(formData, "notes") });
+    .insert({ name, notes: optional(formData, "notes") })
+    .select("id")
+    .single();
 
   if (error) return FAIL(readable(error.message));
+
+  // Onboarding (0033): the per-client form now; each rider's forms when the
+  // rider is added. The client exists either way — a failure to issue is
+  // said, never hidden, and can be retried from Student paperwork.
+  if (featureEnabled("studentPaperwork") && formData.get("issue_paperwork") === "on" && created?.id) {
+    const issued = await issuePacketTo(supabase, created.id as string);
+    revalidate();
+    if (issued.error) return OK("Family added. The paperwork could not be issued; try from Student paperwork.");
+    return OK("Family added and paperwork issued.");
+  }
 
   revalidate();
   return OK("Family added.");
@@ -307,6 +320,13 @@ export async function createRider(_prev: TeamState, formData: FormData): Promise
       const { error: setError } = await supabase.rpc("set_rider_photo", { rider: data.id, path: uploaded.path });
       if (setError) await removePhoto(MEDIA_BUCKETS.rider, uploaded.path);
     }
+  }
+
+  if (featureEnabled("studentPaperwork") && formData.get("issue_paperwork") === "on") {
+    const issued = await issuePacketTo(supabase, familyId);
+    revalidate();
+    if (issued.error) return OK("Rider added. The paperwork could not be issued; try from Student paperwork.");
+    return OK("Rider added and paperwork issued.");
   }
 
   revalidate();

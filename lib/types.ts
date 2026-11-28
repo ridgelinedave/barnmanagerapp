@@ -47,6 +47,10 @@ export type Family = {
   name: string;
   notes: string | null;
   created_at: string;
+  /** From the intake form (0033). */
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
 };
 
 export type Level = {
@@ -76,6 +80,14 @@ export type Rider = {
   active: boolean;
   notes: string | null;
   created_at: string;
+  /** From the intake form (0033). */
+  pronouns?: string | null;
+  /** Riding level as the client described it; the barn's own is level_id. */
+  stated_level?: string | null;
+  guardian_name?: string | null;
+  /** May photos of this rider be used. null/absent = never answered — not a yes. */
+  media_release?: boolean | null;
+  media_release_at?: string | null;
 };
 
 export const AUDIENCES = ["all", "staff"] as const;
@@ -438,6 +450,10 @@ export const FORM_FIELD_TYPES = [
   "date",
   "checkbox",
   "signature",
+  // An explicit Yes or No (0033). Stored as "yes" / "no"; unanswered is "".
+  // A tick box cannot tell "no" from "not answered", and for consent that
+  // difference is the whole point.
+  "yesno",
 ] as const;
 export type FormFieldType = (typeof FORM_FIELD_TYPES)[number];
 
@@ -447,6 +463,7 @@ export const FORM_FIELD_TYPE_LABELS: Record<FormFieldType, string> = {
   date: "Date",
   checkbox: "Tick box",
   signature: "Signature",
+  yesno: "Yes or no",
 };
 
 export type FormField = {
@@ -481,7 +498,20 @@ export type FormTemplate = {
   required: boolean;
   applies_to: "family" | "rider";
   active: boolean;
+  /** 0033. Absent until that migration is applied; treat absent as "native". */
+  kind?: FormKind;
+  /** Where an external-signature form is signed (0033). */
+  external_url?: string | null;
+  /** Issued by "Issue new student paperwork" (0033). */
+  new_student_packet?: boolean;
 };
+
+/**
+ * What a form IS (0033): filled and signed here, signed with an outside
+ * provider and marked by the barn, an intake whose answers fill the rider and
+ * client records, or a read-and-agree acknowledgement.
+ */
+export type FormKind = "native" | "external_signature" | "intake" | "acknowledgement";
 
 export type FormStatus = "pending" | "complete";
 
@@ -497,6 +527,31 @@ export type FormSubmission = {
   status: FormStatus;
   /** Path in the private documents bucket. Written server-side on signing. */
   document_path: string | null;
+  /** The date on an externally signed copy, recorded by an admin (0033). */
+  signed_externally_on?: string | null;
+  marked_signed_by?: string | null;
+  /** Intake field keys where the admin kept the value on file (0033). */
+  intake_dismissed?: string[];
+};
+
+/** One of a rider's two emergency contacts (0033). */
+export type EmergencyContact = {
+  id: string;
+  rider_id: string;
+  position: 1 | 2;
+  name: string;
+  phone: string;
+  relationship: string;
+};
+
+/** One section of the barn handbook (0033). `body_md` is the barn's wording. */
+export type HandbookSection = {
+  id: string;
+  slug: string;
+  title: string;
+  position: number;
+  body_md: string;
+  updated_at: string | null;
 };
 
 export const EVENT_TYPES = ["show", "clinic", "farrier", "vet", "closure", "other"] as const;

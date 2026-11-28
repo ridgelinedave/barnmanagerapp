@@ -8,6 +8,7 @@ export function LessonCard({
   instructorName,
   riders,
   riderNames,
+  noWaiver,
   children,
 }: {
   instance: LessonInstance;
@@ -15,6 +16,11 @@ export function LessonCard({
   /** Bookings for this instance, when the viewer is allowed to see them. */
   riders?: LessonRider[];
   riderNames?: Map<string, string>;
+  /**
+   * Riders with no signed waiver (0033, flag `studentPaperwork`). A FLAG, not
+   * a block: the lesson still shows and still runs. Empty while the flag is off.
+   */
+  noWaiver?: Set<string>;
   children?: React.ReactNode;
 }) {
   const cancelled = instance.status === "cancelled";
@@ -60,6 +66,24 @@ export function LessonCard({
             <span className="text-muted"> · {released.length} cancelled</span>
           )}
         </p>
+      )}
+
+      {booked.some((r) => noWaiver?.has(r.rider_id)) && (
+        <div className="mt-2">
+          <ChipRow>
+            {booked
+              .filter((r) => noWaiver?.has(r.rider_id))
+              .map((r) => (
+                <Chip
+                  key={r.id}
+                  label="No waiver"
+                  value={riderNames?.get(r.rider_id) ?? "Rider"}
+                  icon="alert"
+                  tone="danger"
+                />
+              ))}
+          </ChipRow>
+        </div>
       )}
 
       {instance.notes && (
