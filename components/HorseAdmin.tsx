@@ -121,7 +121,7 @@ export function HorseForm({
       <div className="flex gap-3">
         <div className="flex flex-1 flex-col gap-1.5">
           <label htmlFor="horse-colour" className="text-label font-medium text-ink">
-            Colour <span className="font-normal text-muted">(optional)</span>
+            Color <span className="font-normal text-muted">(optional)</span>
           </label>
           <input
             id="horse-colour"

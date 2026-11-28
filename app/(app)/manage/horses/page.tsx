@@ -71,7 +71,7 @@ function HorseTable({
       columns={[
         { key: "name", label: "Horse", sortable: true },
         { key: "barn", label: "Barn name", sortable: true },
-        { key: "colour", label: "Colour & sex", sortable: true },
+        { key: "colour", label: "Color & sex", sortable: true },
         { key: "height", label: "Height", numeric: true, sortable: true },
         { key: "breed", label: "Breed", sortable: true },
         { key: "owner", label: "Owner", sortable: true },
