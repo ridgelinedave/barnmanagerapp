@@ -30,7 +30,8 @@ export type BarnFeatureFlag =
   | "clientStatus"
   | "media"
   | "academyAccess"
-  | "studentPaperwork";
+  | "studentPaperwork"
+  | "studentPaperworkPrep";
 
 /**
  * THE PRODUCT. Monarch is what this software is; a barn is a skin on it.
@@ -511,6 +512,15 @@ export const barn = {
      * the assertions listed at its foot.
      */
     studentPaperwork: false,
+    /**
+     * PREP MODE for the above, also OFF. With 0033 applied and only THIS flag
+     * on, the admin's Paperwork screen is reachable and nothing else is: no
+     * client screens, no handbook, no "No waiver" flag on lesson rows. It
+     * exists so Belle can bulk-mark the students who already signed her
+     * current packet BEFORE `studentPaperwork` goes on and the flag starts
+     * showing on lessons. `studentPaperwork` implies it (featureEnabled).
+     */
+    studentPaperworkPrep: false,
   } satisfies Record<BarnFeatureFlag, boolean>,
 
   /**
@@ -550,5 +560,7 @@ export type Barn = typeof barn;
 
 /** Convenience guard so callers read flags in one obvious way. */
 export function featureEnabled(flag: BarnFeatureFlag): boolean {
+  // The full feature includes its own prep screen.
+  if (flag === "studentPaperworkPrep") return barn.features.studentPaperworkPrep || barn.features.studentPaperwork;
   return barn.features[flag];
 }

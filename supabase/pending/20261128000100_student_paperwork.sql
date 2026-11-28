@@ -4,7 +4,7 @@
 --
 -- PRINTED FOR AUDIT, NOT APPLIED, AND NEVER RUN AGAINST A DATABASE: it was
 -- written where no database is reachable. Its SYNTAX was checked with
--- Postgres's own parser (libpg_query: 89 statements, 4 PL/pgSQL bodies), which
+-- Postgres's own parser (libpg_query: 90 statements, 4 PL/pgSQL bodies), which
 -- proves it parses and nothing more — no table, policy or function here has
 -- ever executed. After approval it moves to supabase/migrations/, is applied with
 -- `npm run db:apply -- <file>`, then `npm run db:gate`, with the assertions at
@@ -29,8 +29,13 @@
 --        under the old guard a client could "sign" ANY of their own pending
 --        submissions by typing a name, which for a waiver would be a client
 --        marking their own waiver signed;
+--      - a client can only START a submission for their own family AND, on a
+--        per-rider form, one of their own riders (rider_id is a bare foreign
+--        key; before this a client could name another family's rider);
 --      - an admin may set signed_externally_on only on an external-signature
 --        template, so a native form cannot be waved through with no signature.
+--        signed_note is the admin's optional note beside that date (used by
+--        the bulk "Mark waiver signed" for students who signed before the app).
 --    THE GUARD DOES NOT BIND THE SERVICE ROLE (it returns early on a null
 --    caller, for db:seed, as before). Any server-side path writing these
 --    columns with the service key is unguarded and must validate its caller;
@@ -60,9 +65,12 @@
 --    value already exists it is left alone unless the admin names that field
 --    in `accept` — that is Belle accepting the diff. A client may call it for
 --    their own family's signed intake with an EMPTY accept list (so answers
---    land on submit); only an admin may pass a non-empty one. Media release
---    is the one exception to "never overwrite": it is the client's own
---    consent, so the latest signed answer always applies, including a No.
+--    land on submit); only an admin may pass a non-empty one. It refuses, for
+--    the admin too, any submission whose rider is not in the submission's own
+--    family. Media release is the one exception to "never overwrite": it is
+--    the client's own consent, so it follows the most recently SIGNED answer
+--    (signed_at newer than riders.media_release_at), including a No, and an
+--    older intake applied later does not move it back.
 --
 -- 6. THE HANDBOOK. handbook_sections: five fixed sections, bodies EMPTY. The
 --    wording is Belle's and is typed in the app, never here. Everyone signed
@@ -122,12 +130,15 @@ comment on column public.form_templates.new_student_packet is
 alter table public.form_submissions
   add column if not exists signed_externally_on date,
   add column if not exists marked_signed_by uuid references public.profiles (id) on delete set null,
+  add column if not exists signed_note text,
   add column if not exists intake_dismissed text[] not null default '{}';
 
 comment on column public.form_submissions.signed_externally_on is
   'The date on the externally signed copy, recorded by an admin. Only for external_signature templates.';
 comment on column public.form_submissions.marked_signed_by is
   'profiles.id of the admin who recorded signed_externally_on. Set by the guard trigger, never by the client.';
+comment on column public.form_submissions.signed_note is
+  'An admin''s note beside signed_externally_on, e.g. where the signed copy is. Only with an external signing date.';
 comment on column public.form_submissions.intake_dismissed is
   'Intake field keys where the admin chose to keep the value already on file. Admin-set.';
 comment on column public.form_submissions.document_path is
@@ -155,8 +166,9 @@ set search_path = ''
 as $$
 declare
   v_role   text;
-  v_family uuid;
-  v_kind   text;
+  v_family  uuid;
+  v_kind    text;
+  v_applies text;
 begin
   -- No caller identity: db:seed writes submissions this way. This trigger
   -- does NOT bind the service role; a server-side path that writes these
@@ -168,7 +180,8 @@ begin
   select p.role, p.family_id into v_role, v_family
     from public.profiles p where p.user_id = auth.uid();
 
-  select t.kind into v_kind from public.form_templates t where t.id = new.template_id;
+  select t.kind, t.applies_to into v_kind, v_applies
+    from public.form_templates t where t.id = new.template_id;
 
   if v_role = 'admin' then
     -- A signing date belongs only to an external-signature form.
@@ -179,6 +192,7 @@ begin
     -- Who recorded it is the database's to say.
     if new.signed_externally_on is null then
       new.marked_signed_by := null;
+      new.signed_note := null;
     elsif tg_op = 'INSERT' or new.signed_externally_on is distinct from old.signed_externally_on then
       new.marked_signed_by := (select public.current_profile());
     else
@@ -195,12 +209,26 @@ begin
     if new.family_id is distinct from v_family then
       raise exception 'You can only start a form for your own family.' using errcode = '42501';
     end if;
+    -- rider_id is only a foreign key, so without this a client could start a
+    -- form for their own family naming ANOTHER family's rider — and a signed
+    -- intake would then write onto that rider (audit, 0033). A per-rider form
+    -- must name one of the caller's own riders; a per-client form names none.
+    if v_applies = 'rider' then
+      if new.rider_id is null or not exists (
+        select 1 from public.riders r where r.id = new.rider_id and r.family_id = v_family
+      ) then
+        raise exception 'A form for a rider must name one of your own riders.' using errcode = '42501';
+      end if;
+    elsif new.rider_id is not null then
+      raise exception 'This form is for the client, not for a rider.' using errcode = '42501';
+    end if;
     new.status := 'pending';
     new.signed_at := null;
     new.signed_name := null;
     new.document_path := null;
     new.signed_externally_on := null;
     new.marked_signed_by := null;
+    new.signed_note := null;
     new.intake_dismissed := '{}';
     return new;
   end if;
@@ -241,13 +269,14 @@ begin
   new.document_path := old.document_path;
   new.signed_externally_on := old.signed_externally_on;
   new.marked_signed_by := old.marked_signed_by;
+  new.signed_note := old.signed_note;
   new.intake_dismissed := old.intake_dismissed;
   return new;
 end;
 $$;
 
 comment on function public.form_submissions_guard() is
-  'Decides which CHANGES may be made to a submission. A client: identity columns are immutable, completion requires a typed name, signed_at is set by the database, a signed form cannot be edited, and an external-signature form cannot be changed at all. An admin: may record an external signing date only on an external-signature form; marked_signed_by is set here.';
+  'Decides which CHANGES may be made to a submission. A client: a new submission must be for their own family and, for a per-rider form, one of their own riders; identity columns are immutable, completion requires a typed name, signed_at is set by the database, a signed form cannot be edited, and an external-signature form cannot be changed at all. An admin: may record an external signing date only on an external-signature form; marked_signed_by is set here.';
 
 revoke all on function public.form_submissions_guard() from public, anon, authenticated;
 
@@ -429,6 +458,15 @@ begin
     raise exception 'Only a signed intake form can be applied.' using errcode = '42501';
   end if;
 
+  -- The rider must belong to the SAME family as the submission. Refused for
+  -- the admin too: a mismatched row (planted with the service key, or left by
+  -- an older bug) must never write one family's answers onto another's rider.
+  if not exists (
+    select 1 from public.riders r where r.id = s.rider_id and r.family_id = s.family_id
+  ) then
+    raise exception 'That form does not belong to this rider''s family.' using errcode = '42501';
+  end if;
+
   d := coalesce(s.data, '{}'::jsonb);
 
   -- A date of birth that is not a real date is ignored, never guessed at.
@@ -452,11 +490,19 @@ begin
                            when r.dob is null or 'dob' = any (v_accept) then v_dob
                            else r.dob
                          end,
-         -- Consent is the client's: the latest signed answer always applies.
-         media_release    = coalesce(v_media, r.media_release),
+         -- Consent is the client's, so it needs no accept — but it follows the
+         -- LATEST SIGNED answer, not the last one applied: an older intake
+         -- re-applied later must not move it back.
+         media_release    = case
+                              when v_media is not null and s.signed_at is not null
+                                   and (r.media_release_at is null or s.signed_at > r.media_release_at)
+                                then v_media
+                              else r.media_release
+                            end,
          media_release_at = case
-                              when v_media is not null and v_media is distinct from r.media_release
-                                then coalesce(s.signed_at, now())
+                              when v_media is not null and s.signed_at is not null
+                                   and (r.media_release_at is null or s.signed_at > r.media_release_at)
+                                then s.signed_at
                               else r.media_release_at
                             end
    where r.id = s.rider_id;
@@ -489,7 +535,7 @@ end;
 $$;
 
 comment on function public.apply_intake(uuid, text[]) is
-  'Copies a SIGNED intake form''s answers onto the rider, the client and the emergency contacts. Fills empty fields; replaces an existing value only for the field keys in p_accept, which only an admin may pass. A client may call it for their own family with an empty list. Media release always follows the latest signed answer.';
+  'Copies a SIGNED intake form''s answers onto the rider, the client and the emergency contacts. Fills empty fields; replaces an existing value only for the field keys in p_accept, which only an admin may pass. A client may call it for their own family with an empty list. Media release follows the most recently SIGNED answer (by signed_at), whatever order forms are applied in. Refuses any submission whose rider is not in the submission''s family.';
 
 revoke all on function public.apply_intake(uuid, text[]) from public, anon, authenticated;
 grant execute on function public.apply_intake(uuid, text[]) to authenticated;
@@ -745,11 +791,34 @@ commit;
 --   family B and staff cannot read family A's submission (existing rule, re-run
 --     against the new kinds).
 --
+-- Bulk mark (the app's "Mark several waivers signed", admin session, no PDF):
+--   control: two riders with no waiver submission. As the admin, insert the
+--     pending waiver rows then update them to complete with one
+--     signed_externally_on and a signed_note; re-read: both complete, both
+--     marked_signed_by = the admin, note stored, document_path null.
+--   the same two statements as staff and as a client are refused (re-read:
+--     no rows, nothing complete); riders_without_waiver() no longer returns
+--     the two riders.
+--
 -- signed-forms bucket:
 --   control: the admin uploads <familyA>/<submission>.pdf and reads it.
 --   family A reads it; family B, staff and anon CANNOT; the public URL serves
 --   nothing. Family A, staff and anon CANNOT upload, overwrite or delete
 --   (re-read: object unchanged). A non-PDF upload by the admin is refused.
+--
+-- Cross-family write (AUDIT BLOCKER — these must exist before the flag moves):
+--   control: family A inserts a pending intake for THEIR OWN rider (accepted).
+--   family A inserting a submission with family_id = A and rider_id = family
+--     B's rider is REFUSED; so is a per-rider template with rider_id null,
+--     and a per-client template with a rider_id (re-read: no new row).
+--   plant, with the service role, a COMPLETE intake with family_id = A and
+--     rider_id = family B's rider, answers filled, media_release "no";
+--     control: the row exists and family A can read it.
+--   apply_intake on it is REFUSED for family A and REFUSED for the admin
+--     (with and without an accept list); re-read family B's rider (name, dob,
+--     pronouns, stated_level, guardian_name, media_release, media_release_at),
+--     family B's phone/email/address and family B's emergency contacts: all
+--     unchanged, no contact row added. Delete the planted row.
 --
 -- Intake:
 --   control: family A signs an intake for their rider with every field; before
@@ -765,7 +834,11 @@ commit;
 --   control: the admin applies with accept = ['phone','ec1']; re-read: those
 --     two replaced, every other existing value untouched.
 --   media release: a later signed "no" replaces an earlier "yes" without being
---     in the accept list, and media_release_at moves.
+--     in the accept list, and media_release_at becomes that form's signed_at.
+--   then RE-APPLY THE OLDER "yes" intake (as the admin): media_release stays
+--     "no" and media_release_at does not move (re-read both).
+--   signed_note: a client CANNOT set it (re-read null); the admin setting it
+--     with no signed_externally_on has it cleared by the guard.
 --   a malformed dob is ignored (re-read: dob unchanged), not an error.
 --   family A CANNOT update riders.media_release, pronouns, stated_level or
 --     guardian_name directly, nor families.phone/email/address (existing

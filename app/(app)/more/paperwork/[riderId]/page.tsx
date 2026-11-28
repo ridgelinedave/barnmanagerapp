@@ -38,12 +38,55 @@ export default async function RiderPaperworkPage({ params }: { params: Promise<{
   const packet = await riderPacket(riderId);
   if (!packet || !packetIssued(packet)) notFound();
 
-  const steps = [packet.waiver, packet.details, packet.handbook];
-  const doneCount = steps.filter(isDone).length;
+  // Only the steps that were ISSUED are shown and counted. A student who
+  // signed before the app may hold only the waiver; the other two are not
+  // owed, so they are not listed as outstanding.
+  const copy = isDone(packet.waiver) ? await signedCopyUrl(packet.waiver.submission?.document_path) : null;
+
+  type Step = {
+    step: PacketStep;
+    title: string;
+    pending: "needed" | "todo";
+    doneLine: string;
+    todoLine: string;
+    action?: Omit<StepAction, "filled">;
+    again?: { label: string; href: string; external?: boolean };
+  };
+  const all: Step[] = [
+    {
+      step: packet.waiver,
+      title: packet.waiver.template?.name ?? barn.paperwork.waiver.label,
+      pending: "needed",
+      doneLine: `Signed on ${doneOn(packet.waiver)}.`,
+      todoLine: barn.paperwork.waiver.line,
+      action: packet.waiver.template?.external_url
+        ? { label: "Open and sign", href: packet.waiver.template.external_url, external: true }
+        : undefined,
+      again: copy ? { label: "Open the signed copy", href: copy, external: true } : undefined,
+    },
+    {
+      step: packet.details,
+      title: "Student details",
+      pending: "todo",
+      doneLine: `Sent on ${doneOn(packet.details)}.`,
+      todoLine: "Contact details, two emergency contacts and photo permission. About 3 minutes.",
+      action: { label: "Fill in", href: `/more/forms/${packet.details.submission?.id ?? ""}` },
+    },
+    {
+      step: packet.handbook,
+      title: "Barn handbook",
+      pending: "todo",
+      doneLine: `You agreed to the barn handbook on ${doneOn(packet.handbook)}.`,
+      todoLine: "Read the handbook, then agree to it.",
+      action: { label: "Read and agree", href: `/more/forms/${packet.handbook.submission?.id ?? ""}` },
+      again: { label: "Read the handbook again", href: "/more/handbook" },
+    },
+  ];
+  const steps = all.filter((s) => s.step.submission);
+  const doneCount = steps.filter((s) => isDone(s.step)).length;
   const left = steps.length - doneCount;
-  // The first step that is issued and still to do gets the filled button.
-  const firstOpen = steps.findIndex((s) => s.submission && !isDone(s));
-  const filled = (index: number) => index === firstOpen;
+  // Exactly one filled button: the first step still to do.
+  const firstOpen = steps.findIndex((s) => !isDone(s.step));
 
   const note =
     left === 0
@@ -52,71 +95,25 @@ export default async function RiderPaperworkPage({ params }: { params: Promise<{
         ? `${left} left before the first lesson on ${formatBarnDayLabel(packet.firstLesson)}.`
         : `${left} left.`;
 
-  const notIssued = "Not issued yet. Ask the barn.";
-  const copy = isDone(packet.waiver) ? await signedCopyUrl(packet.waiver.submission?.document_path) : null;
-
-  const waiverAction: StepAction | undefined =
-    packet.waiver.submission && !isDone(packet.waiver) && packet.waiver.template?.external_url
-      ? { label: "Open and sign", href: packet.waiver.template.external_url, external: true, filled: filled(0) }
-      : undefined;
-
   return (
     <>
       <PaperworkBand eyebrow={`For ${packet.rider.name}`} title="New student paperwork" back="/more/forms" layout="reading" />
       <PaperworkMain layout="reading">
         <ProgressPanel done={doneCount} total={steps.length} note={note} />
-
-        <StepPanel
-          number={1}
-          title={packet.waiver.template?.name ?? barn.paperwork.waiver.label}
-          status={isDone(packet.waiver) ? "done" : "needed"}
-          line={
-            isDone(packet.waiver)
-              ? `Signed on ${doneOn(packet.waiver)}.`
-              : packet.waiver.submission
-                ? barn.paperwork.waiver.line
-                : notIssued
-          }
-          action={waiverAction}
-          again={copy ? { label: "Open the signed copy", href: copy, external: true } : undefined}
-        />
-
-        <StepPanel
-          number={2}
-          title="Student details"
-          status={isDone(packet.details) ? "done" : "todo"}
-          line={
-            isDone(packet.details)
-              ? `Sent on ${doneOn(packet.details)}.`
-              : packet.details.submission
-                ? "Contact details, two emergency contacts and photo permission. About 3 minutes."
-                : notIssued
-          }
-          action={
-            packet.details.submission && !isDone(packet.details)
-              ? { label: "Fill in", href: `/more/forms/${packet.details.submission.id}`, filled: filled(1) }
-              : undefined
-          }
-        />
-
-        <StepPanel
-          number={3}
-          title="Barn handbook"
-          status={isDone(packet.handbook) ? "done" : "todo"}
-          line={
-            isDone(packet.handbook)
-              ? `You agreed to the barn handbook on ${doneOn(packet.handbook)}.`
-              : packet.handbook.submission
-                ? "Read the handbook, then agree to it."
-                : notIssued
-          }
-          action={
-            packet.handbook.submission && !isDone(packet.handbook)
-              ? { label: "Read and agree", href: `/more/forms/${packet.handbook.submission.id}`, filled: filled(2) }
-              : undefined
-          }
-          again={isDone(packet.handbook) ? { label: "Read the handbook again", href: "/more/handbook" } : undefined}
-        />
+        {steps.map((s, index) => {
+          const done = isDone(s.step);
+          return (
+            <StepPanel
+              key={s.title}
+              number={index + 1}
+              title={s.title}
+              status={done ? "done" : s.pending}
+              line={done ? s.doneLine : s.todoLine}
+              action={!done && s.action ? { ...s.action, filled: index === firstOpen } : undefined}
+              again={done ? s.again : undefined}
+            />
+          );
+        })}
       </PaperworkMain>
     </>
   );

@@ -18,6 +18,23 @@ import type { CareEvent, Horse, Meal } from "@/lib/types";
  * a role sees, by the gate on the screen each one summarises.
  */
 
+/**
+ * Run one of Home's reads so that it CANNOT take the screen down. A read that
+ * throws (a network failure, a query against something missing) is logged on
+ * the server and replaced by `fallback` — the empty value, so its panel or
+ * tile renders its ordinary empty state and every other panel still loads.
+ * These loaders had never run against real rows when this was written; this
+ * is what makes a wrong assumption in one of them a quiet panel, not a 500.
+ */
+export async function settle<T>(what: string, read: Promise<T>, fallback: T): Promise<T> {
+  try {
+    return await read;
+  } catch (error) {
+    console.error(`[home] ${what} failed; showing its empty state.`, error);
+    return fallback;
+  }
+}
+
 /** "This week" on the due list: today plus this many days. */
 export const DUE_DAYS = 7;
 

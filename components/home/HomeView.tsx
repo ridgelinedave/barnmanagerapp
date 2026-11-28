@@ -7,6 +7,8 @@ import { Icon } from "@/components/ui/Icon";
 import { Avatar } from "@/components/ui/ListRow";
 import { FaceImage } from "@/components/ui/FaceImage";
 import { snippet, stamp } from "@/components/AnnouncementFeed";
+import { CalendarItemRow } from "@/components/Calendar";
+import type { CalendarItem } from "@/lib/calendar";
 import type { Announcement } from "@/lib/types";
 
 /**
@@ -269,6 +271,35 @@ const ROW_PLAIN = "transition-colors duration-150 active:bg-sunk lg:hover:bg-sun
 const ROW_NAME = "block font-display text-[1.0625rem] leading-snug text-ink";
 const ROW_DETAIL = "mt-0.5 block font-condensed text-label font-medium text-muted";
 const CHEVRON = <Icon name="chevron" className="size-4 shrink-0 text-muted" />;
+
+/* -------------------------------------------------------------------------- */
+/* Today                                                                       */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Today: the day's lessons, events and care due — the same items, in the same
+ * rows, as Schedule (CalendarItemRow), so the two cannot describe a day
+ * differently.
+ */
+export function TodayPanel({ items, scheduleHref }: { items: CalendarItem[]; scheduleHref?: string }) {
+  return (
+    <Panel
+      title="Today"
+      count={items.length}
+      action={scheduleHref ? { href: scheduleHref, label: "Schedule" } : undefined}
+    >
+      {items.length === 0 ? (
+        <PanelEmpty>Nothing on today.</PanelEmpty>
+      ) : (
+        <ul className="px-4">
+          {items.map((item) => (
+            <CalendarItemRow key={item.id} item={item} />
+          ))}
+        </ul>
+      )}
+    </Panel>
+  );
+}
 
 /* -------------------------------------------------------------------------- */
 /* Feed board                                                                  */

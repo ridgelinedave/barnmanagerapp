@@ -7,6 +7,7 @@ import { CheckRow, Field, FormFeedback, Input, Select } from "@/components/ui/Fi
 import { OverflowMenu } from "@/components/ui/OverflowMenu";
 import {
   issuePaperwork,
+  markManySigned,
   markSigned,
   sendWaiverReminder,
   resolveIntake,
@@ -184,6 +185,67 @@ export function IssueToStudentForm({ students }: { students: { familyId: string;
           Issue paperwork to a new student
         </a>
       )}
+      <FormFeedback error={state.error} message={state.message} />
+    </form>
+  );
+}
+
+/**
+ * BULK "Mark waiver signed", for students who signed the barn's own packet
+ * before the app: tick riders, give one date and an optional note. Closed
+ * until asked for, so it is never pressed by accident, and outlined — the
+ * screen's one filled button is "Issue paperwork".
+ */
+export function BulkMarkSignedForm({ riders, today }: { riders: { id: string; label: string }[]; today: string }) {
+  const [state, action, pending] = useActionState(markManySigned, EMPTY);
+  const [open, setOpen] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+  const id = useId();
+
+  if (riders.length === 0) return null;
+  if (!open) {
+    return (
+      <Button type="button" variant="secondary" onClick={() => setOpen(true)} className="self-start">
+        Mark several waivers signed
+      </Button>
+    );
+  }
+
+  const setAll = (checked: boolean) =>
+    form.current?.querySelectorAll<HTMLInputElement>('input[name="rider_id"]').forEach((box) => (box.checked = checked));
+
+  return (
+    <form ref={form} action={action} className="flex flex-col gap-3 rounded-card border border-rule bg-surface p-4 lg:max-w-xl">
+      <h2 className="font-display text-heading text-ink">Mark several waivers signed</h2>
+      <p className="text-caption text-muted">For riders who already signed on paper or at the link. Each is recorded as signed on the date below.</p>
+      <div className="flex gap-2">
+        <Button type="button" variant="ghost" onClick={() => setAll(true)}>
+          Select all
+        </Button>
+        <Button type="button" variant="ghost" onClick={() => setAll(false)}>
+          Clear
+        </Button>
+      </div>
+      <fieldset className="flex max-h-80 flex-col gap-1.5 overflow-y-auto">
+        <legend className="sr-only">Riders</legend>
+        {riders.map((rider) => (
+          <CheckRow key={rider.id} name="rider_id" value={rider.id} label={rider.label} />
+        ))}
+      </fieldset>
+      <Field label="Date signed" htmlFor={`${id}-date`}>
+        <Input id={`${id}-date`} name="signed_on" type="date" required max={today} />
+      </Field>
+      <Field label="Note" htmlFor={`${id}-note`} optional hint="Internal. Clients never see it.">
+        <Input id={`${id}-note`} name="note" maxLength={200} />
+      </Field>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="secondary" onClick={() => setOpen(false)} disabled={pending}>
+          Cancel
+        </Button>
+        <Button type="submit" variant="secondary" disabled={pending}>
+          {pending ? "Saving" : "Mark selected signed"}
+        </Button>
+      </div>
       <FormFeedback error={state.error} message={state.message} />
     </form>
   );

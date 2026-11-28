@@ -215,7 +215,7 @@ export function StepPanel({
 /* The owner's screen                                                          */
 /* -------------------------------------------------------------------------- */
 
-export type RiderTagState = "done" | "todo" | "missing";
+export type RiderTagState = "done" | "todo" | "missing" | "none";
 
 /** done: oxblood tint. to do: outlined. waiver missing: solid danger. */
 function StatusTag({ name, state }: { name: string; state: RiderTagState }) {
@@ -223,10 +223,12 @@ function StatusTag({ name, state }: { name: string; state: RiderTagState }) {
     done: { className: "bg-accent-tint text-accent-text", icon: "check" as const, word: "done" },
     todo: { className: "border border-muted/70 text-muted", icon: "clock" as const, word: "to do" },
     missing: { className: "bg-danger text-white", icon: "alert" as const, word: "missing" },
+    // Never issued (a student from before the app): not owed, and says so.
+    none: { className: "border border-dashed border-muted/70 text-muted", icon: null, word: "not issued" },
   }[state];
   return (
     <span className={`inline-flex items-center gap-1 rounded-chip px-1.5 py-0.5 font-condensed text-micro uppercase ${look.className}`}>
-      <Icon name={look.icon} className="size-3 shrink-0" strokeWidth={2.5} />
+      {look.icon && <Icon name={look.icon} className="size-3 shrink-0" strokeWidth={2.5} />}
       {name} {look.word}
     </span>
   );

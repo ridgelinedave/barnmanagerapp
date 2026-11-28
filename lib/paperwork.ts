@@ -34,6 +34,11 @@ function on(): boolean {
   return featureEnabled("studentPaperwork") && supabaseConfigured();
 }
 
+/** The admin's Paperwork screen also runs in prep mode (studentPaperworkPrep). */
+function adminOn(): boolean {
+  return featureEnabled("studentPaperworkPrep") && supabaseConfigured();
+}
+
 /* -------------------------------------------------------------------------- */
 /* The packet                                                                  */
 /* -------------------------------------------------------------------------- */
@@ -269,7 +274,7 @@ export async function ridersWithoutWaiver(): Promise<Set<string>> {
 
 /** Is "a client cannot book an unsigned rider" switched on? Off unless the row says so. */
 export async function waiverRequiredToBook(): Promise<boolean> {
-  if (!on()) return false;
+  if (!adminOn()) return false;
   const supabase = await createClient();
   const { data } = await supabase.from("barn_settings").select("require_waiver_to_book").maybeSingle();
   return data?.require_waiver_to_book === true;
@@ -289,7 +294,7 @@ export async function listHandbook(): Promise<HandbookSection[]> {
 
 /** A short-lived link to a signed copy. Null when the viewer may not read it (RLS). */
 export async function signedCopyUrl(path: string | null | undefined): Promise<string | null> {
-  if (!on() || !path) return null;
+  if (!adminOn() || !path) return null;
   const supabase = await createClient();
   const { data } = await supabase.storage.from(SIGNED_FORMS_BUCKET).createSignedUrl(path, 300);
   return data?.signedUrl ?? null;
@@ -390,7 +395,7 @@ function buildPackets(
 }
 
 async function loadPackets(riderFilter?: string): Promise<RiderPacket[]> {
-  if (!on()) return [];
+  if (!adminOn()) return [];
   const supabase = await createClient();
   const { data: templateRows } = await supabase.from("form_templates").select("*").eq("new_student_packet", true);
   const templates = (templateRows ?? []) as FormTemplate[];
@@ -418,6 +423,12 @@ async function loadPackets(riderFilter?: string): Promise<RiderPacket[]> {
   );
 }
 
+/** The steps that were actually ISSUED for this rider. A student who signed
+    before the app may hold only a waiver; the other two are not owed. */
+export function issuedSteps(packet: RiderPacket): PacketStep[] {
+  return [packet.waiver, packet.details, packet.handbook].filter((step) => step.submission);
+}
+
 /** Has anything from the packet been issued for this rider (or their client)? */
 export function packetIssued(packet: RiderPacket): boolean {
   return Boolean(packet.waiver.submission || packet.details.submission || packet.handbook.submission);
@@ -431,4 +442,55 @@ export async function riderPacket(riderId: string): Promise<RiderPacket | null> 
 /** Every active rider's packet the viewer may see: all for the admin, their own for a client. */
 export async function allRiderPackets(): Promise<RiderPacket[]> {
   return loadPackets();
+}
+
+/**
+ * BULK "Mark waiver signed" — for the students who signed the barn's own
+ * packet before the app existed. For each chosen rider: make sure the waiver
+ * has been issued to them, then record the one date (and optional note) on
+ * every one still awaiting. No PDF. On the ADMIN's session throughout, so
+ * form_submissions_guard applies and stamps marked_signed_by.
+ */
+export async function bulkMarkWaiverSigned(
+  supabase: SupabaseClient,
+  riderIds: string[],
+  signedOn: string,
+  note: string | null,
+): Promise<{ marked: number; error: string | null }> {
+  const setupError = await ensurePacket(supabase);
+  if (setupError) return { marked: 0, error: setupError };
+
+  const { data: waiver } = await supabase
+    .from("form_templates")
+    .select("id, applies_to")
+    .eq("new_student_packet", true)
+    .eq("active", true)
+    .eq("kind", "external_signature")
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  if (!waiver || waiver.applies_to !== "rider") return { marked: 0, error: "The waiver form is not set up per rider." };
+
+  const { data: riders } = await supabase.from("riders").select("id, family_id").in("id", riderIds);
+  if (!riders?.length) return { marked: 0, error: "Pick at least one rider." };
+
+  const { error: issueError } = await supabase.from("form_submissions").upsert(
+    riders.map((r) => ({
+      template_id: waiver.id as string,
+      family_id: r.family_id as string,
+      rider_id: r.id as string,
+      status: "pending",
+    })),
+    { onConflict: "template_id,family_id,rider_id", ignoreDuplicates: true },
+  );
+  if (issueError) return { marked: 0, error: issueError.message };
+
+  const { data, error } = await supabase
+    .from("form_submissions")
+    .update({ status: "complete", signed_externally_on: signedOn, signed_note: note })
+    .eq("template_id", waiver.id as string)
+    .eq("status", "pending")
+    .in("rider_id", riders.map((r) => r.id as string))
+    .select("id");
+  return { marked: data?.length ?? 0, error: error?.message ?? null };
 }

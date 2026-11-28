@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getViewer } from "@/lib/session";
 import { featureEnabled } from "@/config/barn";
-import { SIGNED_FORMS_BUCKET, issuePacketTo, signedFormPath } from "@/lib/paperwork";
+import { SIGNED_FORMS_BUCKET, bulkMarkWaiverSigned, issuePacketTo, signedFormPath } from "@/lib/paperwork";
 import { barnToday } from "@/lib/dates";
 import type { FormSubmission } from "@/lib/types";
 
@@ -26,7 +26,8 @@ const fail = (error: string): PaperworkState => ({ error, message: null });
 const ok = (message: string): PaperworkState => ({ error: null, message });
 
 async function requireAdmin() {
-  if (!featureEnabled("studentPaperwork")) return null;
+  // Prep mode is enough: the admin's screen runs before the full feature.
+  if (!featureEnabled("studentPaperworkPrep")) return null;
   const state = await getViewer();
   if (state.status !== "viewer") return null;
   return state.viewer.role === "admin" ? state.viewer : null;
@@ -205,4 +206,23 @@ export async function sendWaiverReminder(_prev: PaperworkState, formData: FormDa
   if (error) return fail(error.message);
 
   return ok("Reminder sent.");
+}
+
+/** Bulk "Mark waiver signed": chosen riders, one date, an optional note, no PDF. */
+export async function markManySigned(_prev: PaperworkState, formData: FormData): Promise<PaperworkState> {
+  if (!(await requireAdmin())) return fail(DENIED);
+
+  const riderIds = formData.getAll("rider_id").map(String).filter(Boolean);
+  const signedOn = text(formData, "signed_on");
+  const note = text(formData, "note") || null;
+  if (riderIds.length === 0) return fail("Pick at least one rider.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(signedOn)) return fail("Give the date they signed.");
+  if (signedOn > barnToday()) return fail("That date has not happened yet.");
+
+  const supabase = await createClient();
+  const { marked, error } = await bulkMarkWaiverSigned(supabase, riderIds, signedOn, note);
+  if (error) return fail(error);
+
+  revalidate();
+  return ok(`Marked ${marked} ${marked === 1 ? "waiver" : "waivers"} signed.`);
 }

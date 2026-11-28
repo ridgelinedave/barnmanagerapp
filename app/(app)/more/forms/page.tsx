@@ -5,7 +5,7 @@ import { ButtonLink } from "@/components/ui/Button";
 import { currentRole } from "@/lib/guard";
 import { listActiveTemplates, listSubmissions, onboardingOutstanding } from "@/lib/forms";
 import { featureEnabled } from "@/config/barn";
-import { allRiderPackets, packetIssued } from "@/lib/paperwork";
+import { allRiderPackets, issuedSteps, packetIssued } from "@/lib/paperwork";
 import { ListRow, RowList } from "@/components/ui/ListRow";
 
 export const metadata = { title: "Forms" };
@@ -61,13 +61,14 @@ export default async function FormsPage() {
           <SectionHeader title="New student paperwork" />
           <RowList>
             {packets.map((p) => {
-              const left = [p.waiver, p.details, p.handbook].filter((st) => st.submission?.status !== "complete").length;
+              const issued = issuedSteps(p);
+              const left = issued.filter((st) => st.submission?.status !== "complete").length;
               return (
                 <ListRow
                   key={p.rider.id}
                   href={`/more/paperwork/${p.rider.id}`}
                   title={p.rider.name}
-                  meta={left === 0 ? "All done" : `${left} of 3 left`}
+                  meta={left === 0 ? "All done" : `${left} of ${issued.length} left`}
                 />
               );
             })}

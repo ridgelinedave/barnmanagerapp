@@ -194,14 +194,6 @@ const BARN_TODAY: DestinationGroup = {
       icon: "clock",
       roles: ADMIN,
     },
-    {
-      // Who owes the waiver, the intake and the handbook agreement (0033).
-      flag: "studentPaperwork",
-      href: "/manage/paperwork",
-      title: "Paperwork",
-      icon: "document",
-      roles: ADMIN,
-    },
   ],
 };
 
@@ -439,7 +431,8 @@ export const SETTINGS_ADMIN_GROUP: DestinationGroup = {
     },
     {
       // Who owes the waiver, the intake and the handbook agreement (0033).
-      flag: "studentPaperwork",
+      // Prep flag: reachable for the admin before the full feature is on.
+      flag: "studentPaperworkPrep",
       href: "/manage/paperwork",
       title: "Paperwork",
       icon: "document",

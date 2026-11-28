@@ -16,6 +16,14 @@ export const metadata = { title: "Barn handbook" };
  * it. A section with nothing written yet says so plainly rather than showing
  * invented copy; each has an anchor (#<slug>) so the agreement form can point
  * at it.
+ *
+ * HOW THE BODY IS RENDERED: AS PLAIN TEXT. `body_md` is put on the page as a
+ * React text node (escaped by React) with `whitespace-pre-line` keeping the
+ * barn's line breaks. It is NOT parsed as Markdown or HTML: there is no
+ * dangerouslySetInnerHTML, a tag typed into it shows as the characters typed,
+ * and nothing in it becomes a link, so there is no URL scheme to restrict.
+ * If Markdown is ever wanted, it must go through a renderer that emits no raw
+ * HTML and allows only http, https and mailto links — not a raw-HTML path.
  */
 export default async function HandbookPage() {
   const role = await currentRole();

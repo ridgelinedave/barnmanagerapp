@@ -12,6 +12,7 @@ import {
   NewsPanel,
   NextLessonPanel,
   StatTiles,
+  TodayPanel,
   type HomeTile,
   type NextLesson,
 } from "@/components/home/HomeView";
@@ -21,13 +22,28 @@ import { getViewer } from "@/lib/session";
 import { listAnnouncements } from "@/lib/announcements";
 import { announcementImageUrls, horsePhotoUrls } from "@/lib/media";
 import { listOffers, listUpcomingInstances, listVisibleRiders } from "@/lib/lessons";
-import { homeDateLine, homeGreeting, loadDueThisWeek, loadFeedNow, loadOpenMaintenance } from "@/lib/home";
+import {
+  homeDateLine,
+  homeGreeting,
+  loadDueThisWeek,
+  loadFeedNow,
+  loadOpenMaintenance,
+  settle,
+  type FeedNowData,
+} from "@/lib/home";
+import { loadCalendarForRange } from "@/lib/calendar";
 import { addBarnDays, barnToday, formatBarnDayLabel, formatTime } from "@/lib/dates";
-import { BOARD_MEAL_LABELS, barnClockHHMM } from "@/lib/feed-board";
+import { BOARD_MEAL_LABELS, barnClockHHMM, currentMeal } from "@/lib/feed-board";
 import { barn, featureEnabled } from "@/config/barn";
 import { CARE_TYPE_LABELS, type LessonInstance } from "@/lib/types";
 
 export const metadata = { title: "Home" };
+
+/** What the feed board falls back to when its read fails: an empty board, still naming the right meal. */
+function emptyFeed(now: Date): FeedNowData {
+  const meal = currentMeal(barnClockHHMM(now, barn.timezone), barn.feedMealCutoffs);
+  return { meal, rows: [], toFeed: [], horses: [] };
+}
 
 /** Rows a Home panel shows before it hands over to the full screen. */
 const FEED_ROWS = 6;
@@ -72,8 +88,9 @@ function lessonsTile(instances: LessonInstance[], today: string): HomeTile {
 
 export default async function HomePage() {
   const role = await currentRole();
-  const state = await getViewer();
-  const fullName = state.status === "viewer" ? state.viewer.profile?.full_name : null;
+  // The name is a nicety: without it the greeting stands alone.
+  const state = await settle("viewer", getViewer(), null);
+  const fullName = state?.status === "viewer" ? state.viewer.profile?.full_name : null;
   const now = new Date();
   const today = barnToday();
 
@@ -94,24 +111,33 @@ export default async function HomePage() {
     const showMaintenance = roleCanAccess(role, "/barn/maintenance");
     const showLessons = lessonsOn && roleCanAccess(role, "/schedule");
 
-    const [feed, due, maintenance, instances, announcements] = await Promise.all([
-      showFeed ? loadFeedNow() : null,
-      showCare ? loadDueThisWeek() : null,
-      showMaintenance ? loadOpenMaintenance() : null,
-      showLessons ? listUpcomingInstances(today, today) : null,
-      news ? listAnnouncements(10) : null,
+    // Every read goes through settle(): one that throws becomes its EMPTY
+    // value, so that panel or tile shows its empty state and the rest of Home
+    // still renders (lib/home.ts).
+    const [feed, due, maintenance, instances, todayItems, announcements] = await Promise.all([
+      showFeed ? settle("feed board", loadFeedNow(), emptyFeed(now)) : null,
+      showCare ? settle("care due", loadDueThisWeek(), { today, items: [], overdue: 0 }) : null,
+      showMaintenance ? settle("maintenance", loadOpenMaintenance(), []) : null,
+      showLessons ? settle("lessons today", listUpcomingInstances(today, today), []) : null,
+      showLessons ? settle("today", loadCalendarForRange(today, today), []) : null,
+      news ? settle("barn news", listAnnouncements(10), []) : null,
     ]);
 
     // Faces: only for the rows actually drawn.
     const feedShown = feed?.toFeed.slice(0, FEED_ROWS) ?? [];
     const dueShown = due?.items.slice(0, DUE_ROWS) ?? [];
     const feedHorseIds = new Set(feedShown.map((r) => r.horseId));
+    // A failed photo read costs the photos (initials show), nothing else.
     const [photos, images] = await Promise.all([
-      horsePhotoUrls([
-        ...(feed?.horses.filter((h) => feedHorseIds.has(h.id)) ?? []),
-        ...dueShown.map(({ horse }) => horse),
-      ]),
-      announcements ? announcementImageUrls(announcements) : undefined,
+      settle(
+        "horse photos",
+        horsePhotoUrls([
+          ...(feed?.horses.filter((h) => feedHorseIds.has(h.id)) ?? []),
+          ...dueShown.map(({ horse }) => horse),
+        ]),
+        new Map<string, string>(),
+      ),
+      announcements ? settle("news images", announcementImageUrls(announcements), new Map<string, string>()) : undefined,
     ]);
 
     const careHref = roleCanAccess(role, "/manage/care") ? "/manage/care" : "/more/horses";
@@ -200,9 +226,18 @@ export default async function HomePage() {
                 ],
               },
               {
+                // Today leads: first in the middle column on a desk, directly
+                // under the tiles on a phone, then Due this week.
                 key: "due",
                 phoneOrder: 1,
                 panels: [
+                  todayItems && (
+                    <TodayPanel
+                      key="today"
+                      items={todayItems.filter((i) => i.date === today)}
+                      scheduleHref={roleCanAccess(role, "/schedule") ? "/schedule" : undefined}
+                    />
+                  ),
                   due && (
                     <DuePanel
                       key="due"
@@ -252,12 +287,14 @@ export default async function HomePage() {
   // An offered seat is time-sensitive and someone else may be about to take it,
   // so it sits above everything else. RLS scopes offers to this family's riders.
   const [offers, instances, riders, announcements] = await Promise.all([
-    lessonsOn ? listOffers({ outstandingOnly: true, recentlyAnsweredMinutes: 10 }) : Promise.resolve([]),
-    lessonsOn ? listUpcomingInstances(today, addBarnDays(today, 28)) : Promise.resolve([]),
-    lessonsOn ? listVisibleRiders() : Promise.resolve([]),
-    news ? listAnnouncements(10) : null,
+    lessonsOn ? settle("offers", listOffers({ outstandingOnly: true, recentlyAnsweredMinutes: 10 }), []) : [],
+    lessonsOn ? settle("lessons", listUpcomingInstances(today, addBarnDays(today, 28)), []) : [],
+    lessonsOn ? settle("riders", listVisibleRiders(), []) : [],
+    news ? settle("barn news", listAnnouncements(10), []) : null,
   ]);
-  const images = announcements ? await announcementImageUrls(announcements) : undefined;
+  const images = announcements
+    ? await settle("news images", announcementImageUrls(announcements), new Map<string, string>())
+    : undefined;
   const riderNames = new Map(riders.map((r) => [r.id, r.name]));
   const instanceById = new Map(instances.map((i) => [i.id, i]));
   const offerCards = offers.map((offer) => {

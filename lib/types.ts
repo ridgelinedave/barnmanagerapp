@@ -530,6 +530,8 @@ export type FormSubmission = {
   /** The date on an externally signed copy, recorded by an admin (0033). */
   signed_externally_on?: string | null;
   marked_signed_by?: string | null;
+  /** The admin's note beside signed_externally_on (0033). */
+  signed_note?: string | null;
   /** Intake field keys where the admin kept the value on file (0033). */
   intake_dismissed?: string[];
 };

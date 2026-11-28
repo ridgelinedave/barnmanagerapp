@@ -9,6 +9,7 @@ import {
   type RiderTagState,
 } from "@/components/paperwork/PaperworkView";
 import {
+  BulkMarkSignedForm,
   IntakeConflictRow,
   IssueToStudentForm,
   MarkSignedForm,
@@ -17,7 +18,7 @@ import {
   WaiverRequiredForm,
 } from "@/components/PaperworkAdmin";
 import { requireTab } from "@/lib/guard";
-import { allRiderPackets, packetIssued, signedCopyUrl, waiverRequiredToBook, type PacketStep } from "@/lib/paperwork";
+import { allRiderPackets, issuedSteps, packetIssued, signedCopyUrl, waiverRequiredToBook, type PacketStep } from "@/lib/paperwork";
 import { riderPhotoUrls } from "@/lib/media";
 import { barnToday, formatBarnDayLabel } from "@/lib/dates";
 import { featureEnabled } from "@/config/barn";
@@ -36,7 +37,9 @@ const done = (step: PacketStep) => step.submission?.status === "complete";
  */
 export default async function PaperworkPage({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
   await requireTab("/manage/paperwork");
-  if (!featureEnabled("studentPaperwork")) notFound();
+  // Prep mode is enough (see config/barn.ts): Belle clears existing students
+  // here before the full feature, and its lesson-row flag, is switched on.
+  if (!featureEnabled("studentPaperworkPrep")) notFound();
 
   const { view } = await searchParams;
   const complete = view === "complete";
@@ -46,7 +49,9 @@ export default async function PaperworkPage({ searchParams }: { searchParams: Pr
   const issued = packets.filter(packetIssued);
   const notIssued = packets.filter((p) => !packetIssued(p));
 
-  const allDone = issued.filter((p) => done(p.waiver) && done(p.details) && done(p.handbook));
+  // Complete = every step that was ISSUED is done. A student from before the
+  // app may hold only a waiver; the forms never issued to them are not owed.
+  const allDone = issued.filter((p) => issuedSteps(p).every(done));
   const owed = issued
     .filter((p) => !allDone.includes(p))
     // No waiver first; then by name.
@@ -61,7 +66,9 @@ export default async function PaperworkPage({ searchParams }: { searchParams: Pr
   }
 
   const noWaiver = issued.filter((p) => !done(p.waiver)).length;
-  const state = (step: PacketStep): RiderTagState => (done(step) ? "done" : "todo");
+  const state = (step: PacketStep): RiderTagState => (!step.submission ? "none" : done(step) ? "done" : "todo");
+  // Everyone still without a signed waiver, issued or not — the bulk list.
+  const unsigned = packets.filter((p) => !done(p.waiver));
 
   return (
     <>
@@ -82,10 +89,10 @@ export default async function PaperworkPage({ searchParams }: { searchParams: Pr
               key: "details",
               href: "/manage/paperwork",
               label: "Details to do",
-              value: issued.filter((p) => !done(p.details)).length,
+              value: issued.filter((p) => p.details.submission && !done(p.details)).length,
               context: "Student details",
             },
-            { key: "done", href: "/manage/paperwork?view=complete", label: "All done", value: allDone.length, context: "All three signed" },
+            { key: "done", href: "/manage/paperwork?view=complete", label: "All done", value: allDone.length, context: "Nothing owed" },
           ]}
         />
 
@@ -146,6 +153,11 @@ export default async function PaperworkPage({ searchParams }: { searchParams: Pr
             familyId: p.rider.family_id,
             label: p.family ? `${p.rider.name} · ${p.family.name}` : p.rider.name,
           }))}
+        />
+
+        <BulkMarkSignedForm
+          today={today}
+          riders={unsigned.map((p) => ({ id: p.rider.id, label: p.family ? `${p.rider.name} · ${p.family.name}` : p.rider.name }))}
         />
 
         <section className="flex flex-col gap-3 rounded-card border border-rule bg-surface p-4 lg:max-w-xl">
