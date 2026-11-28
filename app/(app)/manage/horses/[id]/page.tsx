@@ -6,6 +6,7 @@ import { TabPage } from "@/components/TabPage";
 import { AssignRiderForm, FeedPlanForm, HorseForm } from "@/components/HorseAdmin";
 import { Card, EmptyState, SectionHeader, Sunk } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDeleteForm } from "@/components/ConfirmDelete";
 import { SheetTrigger } from "@/components/ui/Sheet";
 import { requireTab } from "@/lib/guard";
 import {
@@ -227,13 +228,11 @@ export default async function ManageHorsePage({
         </section>
       )}
 
-      {/* Destructive, and last — separated from everything else on the screen. */}
-      <form action={deleteHorse}>
-        <input type="hidden" name="id" value={horse.id} />
-        <Button type="submit" variant="danger" block>
-          Delete {horse.name}
-        </Button>
-      </form>
+      {/* Destructive, and last — separated from everything else on the screen.
+          The app's one delete pattern (ConfirmDelete): the first tap only asks
+          "Delete <name>? This cannot be undone.", Keep is first and focused.
+          It was a bare submit, so one tap deleted the horse. */}
+      <ConfirmDeleteForm action={deleteHorse} fields={{ id: horse.id }} name={horse.name} />
     </TabPage>
   );
 }
