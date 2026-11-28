@@ -3,6 +3,7 @@ import "server-only";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
 import { publicEnv } from "@/lib/env";
+import { checkedFetch } from "@/lib/read-check";
 
 /**
  * Server Supabase client for Server Components, Route Handlers and Server
@@ -16,6 +17,9 @@ export async function createClient() {
   const cookieStore = await cookies();
 
   return createServerClient(publicEnv.supabaseUrl, publicEnv.supabaseAnonKey, {
+    // Plain fetch, except inside strictRead() where a failed request is
+    // remembered (lib/read-check.ts) so Home can say "Couldn't load".
+    global: { fetch: checkedFetch },
     cookies: {
       getAll() {
         return cookieStore.getAll();

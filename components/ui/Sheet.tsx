@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { buttonClass } from "@/components/ui/Button";
 
@@ -18,6 +18,12 @@ import { buttonClass } from "@/components/ui/Button";
  * from visible behind it, which is what makes "log care" feel like a note
  * rather than a detour.
  */
+/**
+ * Lets a form inside a sheet close it. FormFeedback uses this to close the
+ * dialog after a successful save; null means "not inside a sheet".
+ */
+export const SheetContext = createContext<{ close: () => void } | null>(null);
+
 export function Sheet({
   open,
   onClose,
@@ -30,6 +36,7 @@ export function Sheet({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const context = useMemo(() => ({ close: onClose }), [onClose]);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -86,7 +93,9 @@ export function Sheet({
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5">
+          <SheetContext.Provider value={context}>{children}</SheetContext.Provider>
+        </div>
       </div>
     </dialog>
   );
@@ -111,7 +120,7 @@ export function SheetTrigger({
   size?: "default" | "sm";
 }) {
   const [open, setOpen] = useState(false);
-  const close = () => setOpen(false);
+  const close = useCallback(() => setOpen(false), []);
 
   // EXACTLY a Button (buttonClass), not its own look. It used to be a white,
   // full-width, sentence-case block with a 1.27:1 hairline — on the blush that

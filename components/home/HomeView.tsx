@@ -97,7 +97,8 @@ export type HomeTile = {
   key: string;
   href: string;
   label: string;
-  value: number;
+  /** null: the read FAILED. Drawn as a dash, never as 0, never tinted. */
+  value: number | null;
   /** One line. */
   context: string;
   /** Amber context ("2 urgent"). The words carry it; the colour only helps. */
@@ -119,7 +120,8 @@ export function StatTiles({ tiles, across = 4 }: { tiles: HomeTile[]; across?: 3
   return (
     <div className={`-mt-10 grid grid-cols-2 gap-3 lg:gap-4 ${across === 3 ? "lg:grid-cols-3" : "lg:grid-cols-4"}`}>
       {tiles.map((tile) => {
-        const danger = tile.tone === "danger";
+        const failed = tile.value === null;
+        const danger = !failed && tile.tone === "danger";
         return (
           <Link
             key={tile.key}
@@ -138,14 +140,14 @@ export function StatTiles({ tiles, across = 4 }: { tiles: HomeTile[]; across?: 3
                 danger ? "text-danger" : "text-ink"
               }`}
             >
-              {tile.value}
+              {failed ? <span aria-hidden="true">–</span> : tile.value}
             </span>
             <span
               className={`mt-auto text-caption leading-snug ${
-                tile.contextTone === "warn" ? "font-semibold text-warn" : "text-muted"
+                !failed && tile.contextTone === "warn" ? "font-semibold text-warn" : "text-muted"
               }`}
             >
-              {tile.context}
+              {failed ? COULD_NOT_LOAD_TILE : tile.context}
             </span>
           </Link>
         );
@@ -261,6 +263,17 @@ export function Panel({
   );
 }
 
+/** A failed read, in a tile and in a panel. Never the empty line, never a zero. */
+const COULD_NOT_LOAD_TILE = "Couldn't load";
+export function PanelFailed() {
+  return (
+    <p role="status" className="flex items-center gap-2 px-4 py-3 text-label text-ink">
+      <Icon name="alert" className="size-4 shrink-0 text-muted" strokeWidth={2} />
+      Couldn&apos;t load this. Pull down to refresh.
+    </p>
+  );
+}
+
 /** The empty state: one quiet line, and the panel shrinks to it. */
 export function PanelEmpty({ children }: { children: string }) {
   return <p className="px-4 py-3 text-label text-muted">{children}</p>;
@@ -281,14 +294,25 @@ const CHEVRON = <Icon name="chevron" className="size-4 shrink-0 text-muted" />;
  * rows, as Schedule (CalendarItemRow), so the two cannot describe a day
  * differently.
  */
-export function TodayPanel({ items, scheduleHref }: { items: CalendarItem[]; scheduleHref?: string }) {
+export function TodayPanel({
+  items,
+  scheduleHref,
+  failed = false,
+}: {
+  items: CalendarItem[];
+  scheduleHref?: string;
+  /** The read failed: say so instead of the empty line. */
+  failed?: boolean;
+}) {
   return (
     <Panel
       title="Today"
-      count={items.length}
+      count={failed ? undefined : items.length}
       action={scheduleHref ? { href: scheduleHref, label: "Schedule" } : undefined}
     >
-      {items.length === 0 ? (
+      {failed ? (
+        <PanelFailed />
+      ) : items.length === 0 ? (
         <PanelEmpty>Nothing on today.</PanelEmpty>
       ) : (
         <ul className="px-4">
@@ -312,6 +336,7 @@ export function FeedPanel({
   horses,
   more,
   href,
+  failed = false,
 }: {
   /** "Midday" */
   mealLabel: string;
@@ -320,12 +345,16 @@ export function FeedPanel({
   /** How many more are on the board beyond `horses`. */
   more: number;
   href: string;
+  /** The read failed: say so instead of the empty line. */
+  failed?: boolean;
 }) {
   return (
-    <Panel title="Feed board" count={horses.length + more} action={{ href, label: "Open" }}>
+    <Panel title="Feed board" count={failed ? undefined : horses.length + more} action={{ href, label: "Open" }}>
       {/* The slim strip naming the meal. White on the deep field, 15.85:1. */}
       <p className="bg-deep px-4 py-1.5 font-condensed text-micro uppercase text-white">{mealLabel} · now</p>
-      {horses.length === 0 ? (
+      {failed ? (
+        <PanelFailed />
+      ) : horses.length === 0 ? (
         <PanelEmpty>No horses to feed this meal.</PanelEmpty>
       ) : (
         <ul>
@@ -373,15 +402,20 @@ export function DuePanel({
   rows,
   total,
   allHref,
+  failed = false,
 }: {
   rows: DueRow[];
   /** Everything due this week, which may be more than the rows shown. */
   total: number;
   allHref?: string;
+  /** The read failed: say so instead of the empty line. */
+  failed?: boolean;
 }) {
   return (
-    <Panel title="Due this week" count={total} action={allHref ? { href: allHref, label: "All" } : undefined}>
-      {rows.length === 0 ? (
+    <Panel title="Due this week" count={failed ? undefined : total} action={allHref ? { href: allHref, label: "All" } : undefined}>
+      {failed ? (
+        <PanelFailed />
+      ) : rows.length === 0 ? (
         <PanelEmpty>Nothing due this week.</PanelEmpty>
       ) : (
         <ul>
@@ -430,14 +464,19 @@ export function MaintenancePanel({
   rows,
   total,
   href,
+  failed = false,
 }: {
   rows: MaintenanceItem[];
   total: number;
   href: string;
+  /** The read failed: say so instead of the empty line. */
+  failed?: boolean;
 }) {
   return (
-    <Panel title="Maintenance" count={total} action={{ href, label: "All" }}>
-      {rows.length === 0 ? (
+    <Panel title="Maintenance" count={failed ? undefined : total} action={{ href, label: "All" }}>
+      {failed ? (
+        <PanelFailed />
+      ) : rows.length === 0 ? (
         <PanelEmpty>Nothing open.</PanelEmpty>
       ) : (
         <ul>
@@ -621,6 +660,7 @@ export function NewsPanel({
   showAudience,
   allHref,
   now,
+  failed = false,
 }: {
   announcements: Announcement[];
   /** Signed image URLs by announcement id. */
@@ -629,16 +669,20 @@ export function NewsPanel({
   showAudience: boolean;
   allHref?: string;
   now: Date;
+  /** The read failed: say so instead of the empty line. */
+  failed?: boolean;
 }) {
   const [lead, ...rest] = announcements;
   return (
     <Panel
       title="Barn news"
-      count={announcements.length}
+      count={failed ? undefined : announcements.length}
       action={allHref ? { href: allHref, label: "All" } : undefined}
       goldEdge
     >
-      {!lead ? (
+      {failed ? (
+        <PanelFailed />
+      ) : !lead ? (
         <PanelEmpty>No barn news.</PanelEmpty>
       ) : (
         <>
@@ -671,10 +715,21 @@ export type NextLesson = {
   detail: string;
 };
 
-export function NextLessonPanel({ lesson, href }: { lesson: NextLesson | null; href: string }) {
+export function NextLessonPanel({
+  lesson,
+  href,
+  failed = false,
+}: {
+  lesson: NextLesson | null;
+  href: string;
+  /** The read failed: say so instead of the empty line. */
+  failed?: boolean;
+}) {
   return (
     <Panel title="Next lesson" action={{ href, label: "All" }}>
-      {!lesson ? (
+      {failed ? (
+        <PanelFailed />
+      ) : !lesson ? (
         <PanelEmpty>No lessons booked.</PanelEmpty>
       ) : (
         <Link href={href} className={`${ROW} ${ROW_PLAIN}`}>

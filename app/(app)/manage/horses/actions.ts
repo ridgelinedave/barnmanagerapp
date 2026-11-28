@@ -43,6 +43,21 @@ function revalidate(horseId?: string) {
 
 const DENIED = "You do not have permission to manage horses.";
 
+/**
+ * A database or network error as a sentence that says what to do. The raw
+ * text ("TypeError: fetch failed", a constraint name) tells the person at the
+ * barn nothing; anything not recognised is still passed through rather than
+ * hidden.
+ */
+function readable(message: string): string {
+  if (/fetch failed|failed to fetch|network|ECONN|ETIMEDOUT/i.test(message)) {
+    return "Couldn't reach the server, so nothing was saved. Check your connection and try again.";
+  }
+  if (message.includes("horses_height_is_hands")) return HEIGHT_HELP;
+  if (/row-level security|permission denied/i.test(message)) return DENIED;
+  return message;
+}
+
 /** Empty string → null, so an untouched optional field stores as absent. */
 function optional(formData: FormData, key: string): string | null {
   const value = String(formData.get(key) ?? "").trim();
@@ -119,7 +134,7 @@ export async function createHorse(
     .select()
     .single();
 
-  if (error) return { error: error.message, message: null };
+  if (error) return { error: readable(error.message), message: null };
 
   // The object can only be written under an id that exists, so it goes up
   // right after the insert. If it fails, the horse stands and the record
@@ -167,7 +182,7 @@ export async function updateHorse(
     .eq("id", id)
     .select("id");
 
-  if (error) return { error: error.message, message: null };
+  if (error) return { error: readable(error.message), message: null };
   // An update the database let through but that touched no row (the horse
   // was deleted, or the policy excluded it) is NOT a save. It used to answer
   // "Saved." regardless.

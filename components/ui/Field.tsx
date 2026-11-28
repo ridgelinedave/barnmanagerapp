@@ -92,21 +92,5 @@ export function CheckRow({
   );
 }
 
-/** Feedback after a submit. Announced to screen readers, dismissible by time. */
-export function FormFeedback({ error, message }: { error?: string | null; message?: string | null }) {
-  if (error) {
-    return (
-      <p role="alert" className="rounded-control border border-danger/30 bg-danger-soft p-3 text-caption text-ink">
-        {error}
-      </p>
-    );
-  }
-  if (message) {
-    return (
-      <p role="status" className="rounded-control border border-forest/25 bg-forest-soft p-3 text-caption text-ink">
-        {message}
-      </p>
-    );
-  }
-  return null;
-}
+/** Feedback after a submit; closes the dialog it is in on success (ui/FormFeedback.tsx). */
+export { FormFeedback } from "@/components/ui/FormFeedback";

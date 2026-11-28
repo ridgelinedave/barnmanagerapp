@@ -222,11 +222,16 @@ export function HorseForm({
         </label>
       )}
 
-      <Feedback state={state} />
+      {/* PINNED to the foot of the dialog's scroll area: on a phone the form
+          is taller than the sheet (about 970px of fields in a 585px window at
+          390x780), so Save — and any error — used to sit below the fold. */}
+      <div className="sticky -bottom-5 -mx-4 flex flex-col gap-2 border-t border-line bg-surface px-4 pb-5 pt-3">
+        <Feedback state={state} />
 
-      <Button type="submit" variant="primary" block disabled={pending}>
-        {pending ? "Saving…" : horse ? "Save changes" : "Add horse"}
-      </Button>
+        <Button type="submit" variant="primary" block disabled={pending}>
+          {pending ? "Saving…" : horse ? "Save changes" : "Add horse"}
+        </Button>
+      </div>
     </form>
   );
 }

@@ -73,7 +73,7 @@ const MAINTENANCE_ROWS = 5;
  * summarises, and only while that feature's flag is on. The facts come from
  * lib/home.ts, the same loaders the Barn landing reads.
  */
-function lessonsTile(instances: LessonInstance[], today: string): HomeTile {
+function lessonsTile(instances: LessonInstance[], today: string, failed: boolean): HomeTile {
   const scheduled = instances.filter((i) => i.date === today && i.status === "scheduled");
   const nowHHMM = barnClockHHMM(new Date(), barn.timezone);
   const next = scheduled.find((i) => i.start_time.slice(0, 5) > nowHHMM);
@@ -81,15 +81,28 @@ function lessonsTile(instances: LessonInstance[], today: string): HomeTile {
     key: "lessons",
     href: "/schedule",
     label: "Lessons today",
-    value: scheduled.length,
+    value: failed ? null : scheduled.length,
     context: scheduled.length === 0 ? "None today" : next ? `Next at ${formatTime(next.start_time)}` : "No more today",
   };
 }
 
 export default async function HomePage() {
   const role = await currentRole();
-  // The name is a nicety: without it the greeting stands alone.
-  const state = await settle("viewer", getViewer(), null);
+  // Which reads failed, by name. Filled by read() below.
+  const failed = new Set<string>();
+  const read = <T,>(what: string, load: () => Promise<T>, fallback: T) =>
+    settle(what, load, fallback, (name) => failed.add(name));
+  // For reads whose failure only costs a nicety (a photo, the name in the
+  // greeting): logged, never drawn as an error.
+  const quiet = async <T,>(what: string, load: Promise<T>, fallback: T): Promise<T> => {
+    try {
+      return await load;
+    } catch (error) {
+      console.error(`[home] ${what} failed to load.`, error);
+      return fallback;
+    }
+  };
+  const state = await quiet("viewer", getViewer(), null);
   const fullName = state?.status === "viewer" ? state.viewer.profile?.full_name : null;
   const now = new Date();
   const today = barnToday();
@@ -111,16 +124,18 @@ export default async function HomePage() {
     const showMaintenance = roleCanAccess(role, "/barn/maintenance");
     const showLessons = lessonsOn && roleCanAccess(role, "/schedule");
 
-    // Every read goes through settle(): one that throws becomes its EMPTY
-    // value, so that panel or tile shows its empty state and the rest of Home
-    // still renders (lib/home.ts).
+    // Every read goes through settle() (lib/home.ts). One that fails — by
+    // throwing, or by any of its queries failing — is logged, lands in
+    // `failed`, and is drawn as "Couldn't load": a dash on its tile, a line
+    // in its panel. Never a zero, never the danger tint, and the rest of Home
+    // still renders.
     const [feed, due, maintenance, instances, todayItems, announcements] = await Promise.all([
-      showFeed ? settle("feed board", loadFeedNow(), emptyFeed(now)) : null,
-      showCare ? settle("care due", loadDueThisWeek(), { today, items: [], overdue: 0 }) : null,
-      showMaintenance ? settle("maintenance", loadOpenMaintenance(), []) : null,
-      showLessons ? settle("lessons today", listUpcomingInstances(today, today), []) : null,
-      showLessons ? settle("today", loadCalendarForRange(today, today), []) : null,
-      news ? settle("barn news", listAnnouncements(10), []) : null,
+      showFeed ? read("feed", () => loadFeedNow(), emptyFeed(now)) : null,
+      showCare ? read("care", () => loadDueThisWeek(), { today, items: [], overdue: 0 }) : null,
+      showMaintenance ? read("maintenance", () => loadOpenMaintenance(), []) : null,
+      showLessons ? read("lessons", () => listUpcomingInstances(today, today), []) : null,
+      showLessons ? read("today", () => loadCalendarForRange(today, today), []) : null,
+      news ? read("news", () => listAnnouncements(10), []) : null,
     ]);
 
     // Faces: only for the rows actually drawn.
@@ -129,7 +144,7 @@ export default async function HomePage() {
     const feedHorseIds = new Set(feedShown.map((r) => r.horseId));
     // A failed photo read costs the photos (initials show), nothing else.
     const [photos, images] = await Promise.all([
-      settle(
+      quiet(
         "horse photos",
         horsePhotoUrls([
           ...(feed?.horses.filter((h) => feedHorseIds.has(h.id)) ?? []),
@@ -137,7 +152,7 @@ export default async function HomePage() {
         ]),
         new Map<string, string>(),
       ),
-      announcements ? settle("news images", announcementImageUrls(announcements), new Map<string, string>()) : undefined,
+      announcements ? quiet("news images", announcementImageUrls(announcements), new Map<string, string>()) : undefined,
     ]);
 
     const careHref = roleCanAccess(role, "/manage/care") ? "/manage/care" : "/more/horses";
@@ -147,7 +162,7 @@ export default async function HomePage() {
         key: "feed",
         href: "/tasks/feed",
         label: `To feed · ${BOARD_MEAL_LABELS[feed.meal]}`,
-        value: feed.toFeed.length,
+        value: failed.has("feed") ? null : feed.toFeed.length,
         context: feed.rows.length === 0 ? "No horses on the board" : `Of ${feed.rows.length} on the board`,
       });
     }
@@ -157,7 +172,7 @@ export default async function HomePage() {
         key: "care",
         href: careHref,
         label: "Care overdue",
-        value: due.overdue,
+        value: failed.has("care") ? null : due.overdue,
         context: rest === 0 ? "Nothing else this week" : `${rest} more due this week`,
         tone: due.overdue > 0 ? "danger" : "default",
       });
@@ -168,12 +183,12 @@ export default async function HomePage() {
         key: "maintenance",
         href: "/barn/maintenance",
         label: "Maintenance open",
-        value: maintenance.length,
+        value: failed.has("maintenance") ? null : maintenance.length,
         context: urgent > 0 ? `${urgent} urgent` : "None urgent",
         contextTone: urgent > 0 ? "warn" : "muted",
       });
     }
-    if (instances) tiles.push(lessonsTile(instances, today));
+    if (instances) tiles.push(lessonsTile(instances, today, failed.has("lessons")));
 
     return (
       <>
@@ -197,6 +212,7 @@ export default async function HomePage() {
                   feed && (
                     <FeedPanel
                       key="feed"
+                      failed={failed.has("feed")}
                       mealLabel={BOARD_MEAL_LABELS[feed.meal]}
                       href="/tasks/feed"
                       more={feed.toFeed.length - feedShown.length}
@@ -212,6 +228,7 @@ export default async function HomePage() {
                   maintenance && (
                     <MaintenancePanel
                       key="maintenance"
+                      failed={failed.has("maintenance")}
                       href="/barn/maintenance"
                       total={maintenance.length}
                       rows={maintenance.slice(0, MAINTENANCE_ROWS).map((r) => ({
@@ -234,6 +251,7 @@ export default async function HomePage() {
                   todayItems && (
                     <TodayPanel
                       key="today"
+                      failed={failed.has("today")}
                       items={todayItems.filter((i) => i.date === today)}
                       scheduleHref={roleCanAccess(role, "/schedule") ? "/schedule" : undefined}
                     />
@@ -241,6 +259,7 @@ export default async function HomePage() {
                   due && (
                     <DuePanel
                       key="due"
+                      failed={failed.has("care")}
                       total={due.items.length}
                       allHref={roleCanAccess(role, "/manage/care") ? "/manage/care" : undefined}
                       rows={dueShown.map(({ event, horse }) => {
@@ -265,6 +284,7 @@ export default async function HomePage() {
                   announcements && (
                     <NewsPanel
                       key="news"
+                      failed={failed.has("news")}
                       announcements={announcements}
                       images={images}
                       showAudience
@@ -287,13 +307,13 @@ export default async function HomePage() {
   // An offered seat is time-sensitive and someone else may be about to take it,
   // so it sits above everything else. RLS scopes offers to this family's riders.
   const [offers, instances, riders, announcements] = await Promise.all([
-    lessonsOn ? settle("offers", listOffers({ outstandingOnly: true, recentlyAnsweredMinutes: 10 }), []) : [],
-    lessonsOn ? settle("lessons", listUpcomingInstances(today, addBarnDays(today, 28)), []) : [],
-    lessonsOn ? settle("riders", listVisibleRiders(), []) : [],
-    news ? settle("barn news", listAnnouncements(10), []) : null,
+    lessonsOn ? read("offers", () => listOffers({ outstandingOnly: true, recentlyAnsweredMinutes: 10 }), []) : [],
+    lessonsOn ? read("lessons", () => listUpcomingInstances(today, addBarnDays(today, 28)), []) : [],
+    lessonsOn ? read("riders", () => listVisibleRiders(), []) : [],
+    news ? read("news", () => listAnnouncements(10), []) : null,
   ]);
   const images = announcements
-    ? await settle("news images", announcementImageUrls(announcements), new Map<string, string>())
+    ? await quiet("news images", announcementImageUrls(announcements), new Map<string, string>())
     : undefined;
   const riderNames = new Map(riders.map((r) => [r.id, r.name]));
   const instanceById = new Map(instances.map((i) => [i.id, i]));
@@ -309,7 +329,8 @@ export default async function HomePage() {
     time: formatTime(next.start_time),
     detail: `${formatBarnDayLabel(next.date)} · ${next.type === "group" ? "Group" : "Private"} · ${next.duration_min} min`,
   };
-  const tiles: HomeTile[] = lessonsOn && roleCanAccess(role, "/schedule") ? [lessonsTile(instances, today)] : [];
+  const tiles: HomeTile[] =
+    lessonsOn && roleCanAccess(role, "/schedule") ? [lessonsTile(instances, today, failed.has("lessons"))] : [];
 
   return (
     <>
@@ -332,7 +353,16 @@ export default async function HomePage() {
                     riderName={riderNames.get(offer.rider_id) ?? "Your rider"}
                   />
                 )),
-                lessonsOn && <NextLessonPanel key="next" lesson={nextLesson} href="/lessons" />,
+                // An offered seat is time-sensitive: if that read failed, say so
+                // here rather than show a Home with no offer on it.
+                lessonsOn && (
+                  <NextLessonPanel
+                    key="next"
+                    failed={failed.has("lessons") || failed.has("offers")}
+                    lesson={nextLesson}
+                    href="/lessons"
+                  />
+                ),
               ],
             },
             {
@@ -340,7 +370,14 @@ export default async function HomePage() {
               phoneOrder: 2,
               panels: [
                 announcements && (
-                  <NewsPanel key="news" announcements={announcements} images={images} showAudience={false} now={now} />
+                  <NewsPanel
+                    key="news"
+                    failed={failed.has("news")}
+                    announcements={announcements}
+                    images={images}
+                    showAudience={false}
+                    now={now}
+                  />
                 ),
               ],
             },

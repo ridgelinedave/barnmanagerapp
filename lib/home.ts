@@ -1,6 +1,7 @@
 import "server-only";
 
 import { barn } from "@/config/barn";
+import { strictRead } from "@/lib/read-check";
 import { feedBoardByHorse } from "@/lib/horses";
 import { careDueBetween, careDueSoon, careRecentByHorse, type DueSoonEntry } from "@/lib/care";
 import { listMaintenance, type MaintenanceRow } from "@/lib/barn-ops";
@@ -19,18 +20,27 @@ import type { CareEvent, Horse, Meal } from "@/lib/types";
  */
 
 /**
- * Run one of Home's reads so that it CANNOT take the screen down. A read that
- * throws (a network failure, a query against something missing) is logged on
- * the server and replaced by `fallback` — the empty value, so its panel or
- * tile renders its ordinary empty state and every other panel still loads.
- * These loaders had never run against real rows when this was written; this
- * is what makes a wrong assumption in one of them a quiet panel, not a 500.
+ * Run one of Home's reads so that it can neither take the screen down NOR
+ * pass a failure off as "nothing to do".
+ *
+ * The read runs inside strictRead (lib/read-check.ts), so it counts as failed
+ * if it throws OR if any query inside it failed while the loader quietly
+ * returned an empty list. A failed read is logged on the server, reported to
+ * `onFail`, and replaced by `fallback` so the page still renders; the caller
+ * then draws that tile as a dash with "Couldn't load" and that panel as
+ * "Couldn't load this. Pull down to refresh." — never a zero, never a tint.
  */
-export async function settle<T>(what: string, read: Promise<T>, fallback: T): Promise<T> {
+export async function settle<T>(
+  what: string,
+  read: () => Promise<T>,
+  fallback: T,
+  onFail?: (what: string) => void,
+): Promise<T> {
   try {
-    return await read;
+    return await strictRead(read);
   } catch (error) {
-    console.error(`[home] ${what} failed; showing its empty state.`, error);
+    console.error(`[home] ${what} failed to load.`, error);
+    onFail?.(what);
     return fallback;
   }
 }

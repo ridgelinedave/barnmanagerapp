@@ -6,6 +6,7 @@ import { TabBar } from "@/components/TabBar";
 import { BootMarker } from "@/components/BootMarker";
 import { ViewerProvider } from "@/components/ViewerContext";
 import { Sidebar } from "@/components/Sidebar";
+import { NoticeHost } from "@/components/ui/Notice";
 import { barn, featureEnabled } from "@/config/barn";
 import { sidebarFor } from "@/lib/nav";
 import { UploadQueueProvider } from "@/components/academy/UploadQueue";
@@ -75,6 +76,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           {children}
         </UploadQueueProvider>
         <TabBar role={viewer.role} />
+        {/* "Saved." after a dialog closes, at the top of the page. */}
+        <NoticeHost />
       </div>
     </ViewerProvider>
   );
