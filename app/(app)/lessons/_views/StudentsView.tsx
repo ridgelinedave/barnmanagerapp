@@ -133,7 +133,7 @@ export async function StudentsView() {
                           </SheetTrigger>
                         </div>
                       ))}
-                    <SheetTrigger label="Enrol a rider" title={`Enrol — ${day.name} ${formatTime(template.start_time)}`}>
+                    <SheetTrigger label="Enroll a rider" title={`Enroll — ${day.name} ${formatTime(template.start_time)}`}>
                       <EnrolForm
                         templateId={template.id}
                         today={today}

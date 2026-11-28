@@ -67,7 +67,7 @@ export async function setOccurrenceHorse(_prev: SeriesState, formData: FormData)
  */
 export async function createEnrolment(_prev: SeriesState, formData: FormData): Promise<SeriesState> {
   if (!featureEnabled("lessonSeries")) return OFF;
-  if (!(await requireAdmin())) return { error: "Only an admin can enrol riders.", message: null };
+  if (!(await requireAdmin())) return { error: "Only an admin can enroll riders.", message: null };
 
   const templateId = String(formData.get("template_id") ?? "");
   const riderId = String(formData.get("rider_id") ?? "");
@@ -126,12 +126,12 @@ export async function createEnrolment(_prev: SeriesState, formData: FormData): P
  */
 export async function endEnrolment(_prev: SeriesState, formData: FormData): Promise<SeriesState> {
   if (!featureEnabled("lessonSeries")) return OFF;
-  if (!(await requireAdmin())) return { error: "Only an admin can end an enrolment.", message: null };
+  if (!(await requireAdmin())) return { error: "Only an admin can end an enrollment.", message: null };
 
   const id = String(formData.get("enrolment_id") ?? "");
   const endsOn = String(formData.get("ends_on") ?? "") || barnToday();
   if (!UUID.test(id) || !/^\d{4}-\d{2}-\d{2}$/.test(endsOn)) {
-    return { error: "That enrolment could not be found.", message: null };
+    return { error: "That enrollment could not be found.", message: null };
   }
 
   const supabase = await createClient();

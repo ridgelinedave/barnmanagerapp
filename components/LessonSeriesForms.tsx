@@ -144,7 +144,7 @@ export function EnrolForm({
       </Field>
 
       <Button type="submit" variant="primary" block disabled={pending}>
-        {pending ? "Enrolling" : "Enrol"}
+        {pending ? "Enrolling" : "Enroll"}
       </Button>
       <FormFeedback error={state.error} message={state.message} />
     </form>
@@ -163,7 +163,7 @@ export function EndEnrolmentForm({ enrolmentId, today }: { enrolmentId: string; 
         <Input id={id} name="ends_on" type="date" defaultValue={today} min={today} />
       </Field>
       <Button type="submit" variant="danger" block disabled={pending}>
-        {pending ? "Ending" : "End enrolment"}
+        {pending ? "Ending" : "End enrollment"}
       </Button>
       <FormFeedback error={state.error} message={state.message} />
     </form>
