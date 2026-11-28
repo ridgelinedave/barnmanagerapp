@@ -341,8 +341,11 @@ export const barn = {
    */
   paperwork: {
     waiver: {
-      label: "Waiver",
+      label: "Liability waiver",
       url: "https://esignatures.com/signl/2ea9e485-dfff-4c13-a2ff-ea5172fde6d1",
+      /** What the client is told before they leave the app: who the provider
+          is and how it confirms them. A fact about THIS barn's provider. */
+      line: "Signed on eSignatures. It opens in a new tab and texts you a code to confirm it's you.",
     },
   },
 

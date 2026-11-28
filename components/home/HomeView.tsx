@@ -112,10 +112,10 @@ export type HomeTile = {
  * Danger pairings: danger on its tint 6.31:1 (label, number), muted context
  * on the tint 5.28:1. Amber context on white 7.48:1.
  */
-export function StatTiles({ tiles }: { tiles: HomeTile[] }) {
+export function StatTiles({ tiles, across = 4 }: { tiles: HomeTile[]; across?: 3 | 4 }) {
   if (tiles.length === 0) return null;
   return (
-    <div className="-mt-10 grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+    <div className={`-mt-10 grid grid-cols-2 gap-3 lg:gap-4 ${across === 3 ? "lg:grid-cols-3" : "lg:grid-cols-4"}`}>
       {tiles.map((tile) => {
         const danger = tile.tone === "danger";
         return (

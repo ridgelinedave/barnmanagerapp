@@ -170,3 +170,39 @@ export async function setWaiverRequired(_prev: PaperworkState, formData: FormDat
   revalidate();
   return ok("Saved.");
 }
+
+/**
+ * "Send reminder": an in-app notification to the client's own logins, linking
+ * to that rider's paperwork screen. In-app only — email comes later (Resend
+ * is deferred). On the admin's session, through the existing admin-insert
+ * policy on notifications; nothing here is new SQL.
+ */
+export async function sendWaiverReminder(_prev: PaperworkState, formData: FormData): Promise<PaperworkState> {
+  if (!(await requireAdmin())) return fail(DENIED);
+  const riderId = text(formData, "rider_id");
+  if (!riderId) return fail("Missing rider.");
+
+  const supabase = await createClient();
+  const { data: rider } = await supabase.from("riders").select("id, name, family_id").eq("id", riderId).maybeSingle();
+  if (!rider) return fail("That rider is not available.");
+
+  const { data: logins } = await supabase
+    .from("profiles")
+    .select("id")
+    .eq("family_id", rider.family_id as string)
+    .eq("role", "parent");
+  if (!logins?.length) return fail("This client has no login yet, so there is nobody to remind.");
+
+  const { error } = await supabase.from("notifications").insert(
+    logins.map((login) => ({
+      profile_id: login.id as string,
+      type: "paperwork_reminder",
+      title: "Paperwork to finish",
+      body: `${rider.name as string}: the waiver still needs signing.`,
+      link_path: `/more/paperwork/${rider.id as string}`,
+    })),
+  );
+  if (error) return fail(error.message);
+
+  return ok("Reminder sent.");
+}

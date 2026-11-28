@@ -53,8 +53,8 @@ export const ACKNOWLEDGEMENT_FIELDS: FormField[] = [
 ];
 
 export const PACKET_NAMES = {
-  intake: "New student intake",
-  acknowledgement: "Barn handbook agreement",
+  intake: "Student details",
+  acknowledgement: "Barn handbook",
 } as const;
 
 /* -------------------------------------------------------------------------- */

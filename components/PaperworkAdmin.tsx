@@ -1,11 +1,14 @@
 "use client";
 
-import { useActionState, useId, useState } from "react";
-import { Button } from "@/components/ui/Button";
-import { CheckRow, Field, FormFeedback, Input } from "@/components/ui/Field";
+import { useActionState, useId, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Button, buttonClass } from "@/components/ui/Button";
+import { CheckRow, Field, FormFeedback, Input, Select } from "@/components/ui/Field";
+import { OverflowMenu } from "@/components/ui/OverflowMenu";
 import {
   issuePaperwork,
   markSigned,
+  sendWaiverReminder,
   resolveIntake,
   setWaiverRequired,
   type PaperworkState,
@@ -13,6 +16,7 @@ import {
 import type { IntakeConflict } from "@/lib/paperwork-defs";
 
 const EMPTY: PaperworkState = { error: null, message: null };
+const PRIMARY_LINK = buttonClass("primary");
 
 /** "Issue new student paperwork" for one client. Idempotent on the server. */
 export function IssuePaperworkButton({ familyId, label = "Issue new student paperwork" }: { familyId: string; label?: string }) {
@@ -40,13 +44,13 @@ export function MarkSignedForm({ submissionId, today }: { submissionId: string; 
   if (!open) {
     return (
       <Button type="button" variant="secondary" onClick={() => setOpen(true)} className="self-start">
-        Mark signed
+        Mark waiver signed
       </Button>
     );
   }
 
   return (
-    <form action={action} className="flex flex-col gap-3">
+    <form action={action} className="flex w-full flex-col gap-3 rounded-control bg-surface p-3">
       <input type="hidden" name="id" value={submissionId} />
       <Field label="Date signed" htmlFor={`${id}-date`}>
         <Input id={`${id}-date`} name="signed_on" type="date" required max={today} defaultValue={today} />
@@ -58,8 +62,9 @@ export function MarkSignedForm({ submissionId, today }: { submissionId: string; 
         <Button type="button" variant="secondary" onClick={() => setOpen(false)} disabled={pending}>
           Cancel
         </Button>
-        <Button type="submit" variant="primary" disabled={pending}>
-          {pending ? "Saving" : "Mark signed"}
+        {/* Outlined: the screen's one filled button is "Issue paperwork". */}
+        <Button type="submit" variant="secondary" disabled={pending}>
+          {pending ? "Saving" : "Save as signed"}
         </Button>
       </div>
       <FormFeedback error={state.error} message={state.message} />
@@ -104,6 +109,81 @@ export function WaiverRequiredForm({ required }: { required: boolean }) {
       <Button type="submit" variant="secondary" disabled={pending} className="self-start">
         {pending ? "Saving" : "Save"}
       </Button>
+      <FormFeedback error={state.error} message={state.message} />
+    </form>
+  );
+}
+
+/** "Send reminder": an in-app notification to the client. */
+export function SendReminderButton({ riderId }: { riderId: string }) {
+  const [state, action, pending] = useActionState(sendWaiverReminder, EMPTY);
+  return (
+    <form action={action} className="flex flex-col gap-1.5">
+      <input type="hidden" name="rider_id" value={riderId} />
+      <Button type="submit" variant="secondary" disabled={pending}>
+        {pending ? "Sending" : "Send reminder"}
+      </Button>
+      <FormFeedback error={state.error} message={state.message} />
+    </form>
+  );
+}
+
+/** The rider row's ⋯ menu. */
+export function RiderMenu({ riderName, familyId, copyUrl }: { riderName: string; familyId: string; copyUrl: string | null }) {
+  const router = useRouter();
+  const issue = useRef<HTMLFormElement>(null);
+  const [state, action] = useActionState(issuePaperwork, EMPTY);
+  return (
+    <div className="flex shrink-0 flex-col items-end">
+      <form ref={issue} action={action} className="hidden">
+        <input type="hidden" name="family_id" value={familyId} />
+      </form>
+      <OverflowMenu
+        label={`More for ${riderName}`}
+        items={[
+          { label: "Issue missing forms", onSelect: () => issue.current?.requestSubmit() },
+          ...(copyUrl ? [{ label: "Open signed waiver", onSelect: () => window.open(copyUrl, "_blank", "noopener") }] : []),
+          { label: "Open in Team and access", onSelect: () => router.push("/manage/team") },
+        ]}
+      />
+      <FormFeedback error={state.error} message={state.message} />
+    </div>
+  );
+}
+
+/**
+ * THE SCREEN'S ONE FILLED BUTTON. Pick a student nothing has been issued to
+ * yet; with nobody left to pick, it leads to where a new student is added
+ * (which issues the paperwork as part of adding them).
+ */
+export function IssueToStudentForm({ students }: { students: { familyId: string; label: string }[] }) {
+  const [state, action, pending] = useActionState(issuePaperwork, EMPTY);
+  const id = useId();
+  return (
+    <form action={action} className="flex flex-col gap-3 lg:max-w-xl">
+      {students.length > 0 && (
+        <Field label="Student" htmlFor={id}>
+          <Select id={id} name="family_id" required defaultValue="">
+            <option value="" disabled>
+              Choose a student
+            </option>
+            {students.map((s) => (
+              <option key={s.label} value={s.familyId}>
+                {s.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
+      {students.length > 0 ? (
+        <Button type="submit" variant="primary" disabled={pending} className="self-start">
+          {pending ? "Issuing" : "Issue paperwork to a new student"}
+        </Button>
+      ) : (
+        <a href="/manage/team" className={`${PRIMARY_LINK} self-start`}>
+          Issue paperwork to a new student
+        </a>
+      )}
       <FormFeedback error={state.error} message={state.message} />
     </form>
   );

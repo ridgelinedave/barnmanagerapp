@@ -786,6 +786,12 @@ commit;
 --     cannot insert or delete a section.
 --   staff and a client CANNOT update a body (re-read unchanged).
 --
+-- Reminder (no new SQL: "Send reminder" inserts into notifications on the
+-- admin's session, under the existing "notifications: admin insert" policy):
+--   control: the admin inserts a paperwork_reminder for family A's login and
+--     family A reads it; family B does not; staff and a client CANNOT insert
+--     one for anybody (re-read: no new row).
+--
 -- barn_settings and the booking switch:
 --   control: one row, require_waiver_to_book false; all three roles read it.
 --   staff and a client CANNOT update it; nobody can insert a second row or

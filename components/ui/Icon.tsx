@@ -37,9 +37,12 @@ export type IconName =
   | "ribbon"
   | "play"
   | "grip"
-  | "tag";
+  | "tag"
+  | "external";
 
 const PATHS: Record<IconName, string> = {
+  /** Leaves the app: a link that opens another site in a new tab. */
+  external: "M14 4h6v6M20 4l-9.5 9.5M18 13.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5.5",
   /** A placing rosette. Same path as the Lessons tab glyph in lib/nav.ts, so
       the tab and the row that leads to shows are visibly the same idea. */
   ribbon:

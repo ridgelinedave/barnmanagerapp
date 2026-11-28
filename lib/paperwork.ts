@@ -294,3 +294,141 @@ export async function signedCopyUrl(path: string | null | undefined): Promise<st
   const { data } = await supabase.storage.from(SIGNED_FORMS_BUCKET).createSignedUrl(path, 300);
   return data?.signedUrl ?? null;
 }
+
+/* -------------------------------------------------------------------------- */
+/* The two screens                                                             */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Each rider's FIRST lesson: the earliest lesson they are booked on, past or
+ * future. Paperwork is owed "before the first lesson", so this is the date
+ * both screens show. RLS scopes the bookings to what the viewer may read.
+ */
+async function firstLessonDates(supabase: SupabaseClient, riderIds: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (riderIds.length === 0) return out;
+  const { data: bookings } = await supabase
+    .from("lesson_riders")
+    .select("rider_id, instance_id, status")
+    .in("rider_id", riderIds)
+    .neq("status", "cancelled");
+  const instanceIds = [...new Set((bookings ?? []).map((b) => b.instance_id as string))];
+  if (instanceIds.length === 0) return out;
+  const { data: instances } = await supabase.from("lesson_instances").select("id, date").in("id", instanceIds);
+  const dateOf = new Map((instances ?? []).map((i) => [i.id as string, i.date as string]));
+  for (const b of bookings ?? []) {
+    const date = dateOf.get(b.instance_id as string);
+    const rider = b.rider_id as string;
+    if (date && (!out.has(rider) || date < out.get(rider)!)) out.set(rider, date);
+  }
+  return out;
+}
+
+export type PacketStep = { submission: FormSubmission | null; template: FormTemplate | null };
+
+export type RiderPacket = {
+  rider: Rider;
+  family: Family | null;
+  waiver: PacketStep;
+  details: PacketStep;
+  handbook: PacketStep;
+  firstLesson: string | null;
+  conflicts: IntakeConflict[];
+};
+
+function buildPackets(
+  riders: Rider[],
+  families: Family[],
+  templates: FormTemplate[],
+  submissions: FormSubmission[],
+  contacts: EmergencyContact[],
+  firstLessons: Map<string, string>,
+): RiderPacket[] {
+  const familyById = new Map(families.map((f) => [f.id, f]));
+  // The ACTIVE packet template of each kind; a retired one never counts.
+  const byKind = new Map<FormKind, FormTemplate>();
+  for (const t of templates) {
+    const kind = t.kind ?? "native";
+    if (t.active && !byKind.has(kind)) byKind.set(kind, t);
+  }
+
+  const step = (rider: Rider, kind: FormKind): PacketStep => {
+    const template = byKind.get(kind) ?? null;
+    if (!template) return { submission: null, template: null };
+    const submission =
+      submissions.find(
+        (s) =>
+          s.template_id === template.id &&
+          s.family_id === rider.family_id &&
+          (template.applies_to === "rider" ? s.rider_id === rider.id : s.rider_id === null),
+      ) ?? null;
+    return { submission, template };
+  };
+
+  return riders.map((rider) => {
+    const family = familyById.get(rider.family_id) ?? null;
+    const details = step(rider, "intake");
+    const conflicts =
+      details.submission?.status === "complete" && family
+        ? intakeConflicts(
+            details.submission,
+            rider,
+            family,
+            contacts.filter((c) => c.rider_id === rider.id),
+          )
+        : [];
+    return {
+      rider,
+      family,
+      waiver: step(rider, "external_signature"),
+      details,
+      handbook: step(rider, "acknowledgement"),
+      firstLesson: firstLessons.get(rider.id) ?? null,
+      conflicts,
+    };
+  });
+}
+
+async function loadPackets(riderFilter?: string): Promise<RiderPacket[]> {
+  if (!on()) return [];
+  const supabase = await createClient();
+  const { data: templateRows } = await supabase.from("form_templates").select("*").eq("new_student_packet", true);
+  const templates = (templateRows ?? []) as FormTemplate[];
+  if (templates.length === 0) return [];
+
+  let riderQuery = supabase.from("riders").select("*").eq("active", true).order("name");
+  if (riderFilter) riderQuery = riderQuery.eq("id", riderFilter);
+
+  const [{ data: riders }, { data: families }, { data: submissions }, { data: contacts }] = await Promise.all([
+    riderQuery,
+    supabase.from("families").select("*"),
+    supabase.from("form_submissions").select("*").in("template_id", templates.map((t) => t.id)),
+    supabase.from("emergency_contacts").select("*"),
+  ]);
+  const riderRows = (riders ?? []) as Rider[];
+  const firstLessons = await firstLessonDates(supabase, riderRows.map((r) => r.id));
+
+  return buildPackets(
+    riderRows,
+    (families ?? []) as Family[],
+    templates,
+    (submissions ?? []) as FormSubmission[],
+    (contacts ?? []) as EmergencyContact[],
+    firstLessons,
+  );
+}
+
+/** Has anything from the packet been issued for this rider (or their client)? */
+export function packetIssued(packet: RiderPacket): boolean {
+  return Boolean(packet.waiver.submission || packet.details.submission || packet.handbook.submission);
+}
+
+/** One rider's packet, for the client's screen. Null when RLS returns no such rider. */
+export async function riderPacket(riderId: string): Promise<RiderPacket | null> {
+  return (await loadPackets(riderId))[0] ?? null;
+}
+
+/** Every active rider's packet the viewer may see: all for the admin, their own for a client. */
+export async function allRiderPackets(): Promise<RiderPacket[]> {
+  return loadPackets();
+}
