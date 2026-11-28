@@ -1,124 +1,263 @@
-import { TabPage } from "@/components/TabPage";
-import { announcementImageUrls } from "@/lib/media";
 import { InstallPrompt } from "@/components/InstallPrompt";
-import { AnnouncementFeed } from "@/components/AnnouncementFeed";
 import { BackfillOfferCard } from "@/components/BackfillOfferCard";
 import { TimeClock } from "@/components/TimeClock";
-import { CalendarItemRow } from "@/components/Calendar";
-import { DueSoon, FeedNow, OpenMaintenance } from "@/components/barn/DaySummary";
+import { NotificationBell } from "@/components/NotificationBell";
+import {
+  DuePanel,
+  FeedPanel,
+  HomeBand,
+  HomeColumns,
+  HomeMain,
+  MaintenancePanel,
+  NewsPanel,
+  NextLessonPanel,
+  StatTiles,
+  type HomeTile,
+  type NextLesson,
+} from "@/components/home/HomeView";
 import { roleCanAccess } from "@/lib/nav";
-import { Board, Chip, ChipRow, EmptyState, SectionHeader } from "@/components/ui/primitives";
 import { currentRole } from "@/lib/guard";
+import { getViewer } from "@/lib/session";
 import { listAnnouncements } from "@/lib/announcements";
+import { announcementImageUrls, horsePhotoUrls } from "@/lib/media";
 import { listOffers, listUpcomingInstances, listVisibleRiders } from "@/lib/lessons";
-import { loadCalendarForRange } from "@/lib/calendar";
+import { homeDateLine, homeGreeting, loadDueThisWeek, loadFeedNow, loadOpenMaintenance } from "@/lib/home";
 import { addBarnDays, barnToday, formatBarnDayLabel, formatTime } from "@/lib/dates";
-import { featureEnabled } from "@/config/barn";
-import type { Role } from "@/lib/types";
+import { BOARD_MEAL_LABELS, barnClockHHMM } from "@/lib/feed-board";
+import { barn, featureEnabled } from "@/config/barn";
+import { CARE_TYPE_LABELS, type LessonInstance } from "@/lib/types";
 
 export const metadata = { title: "Home" };
+
+/** Rows a Home panel shows before it hands over to the full screen. */
+const FEED_ROWS = 6;
+const DUE_ROWS = 6;
+const MAINTENANCE_ROWS = 5;
 
 /**
  * Home.
  *
- * ADMIN AND STAFF: the day at a glance — Today (lessons, events and care due,
- * the same items Schedule shows), the feed board now, care due this week,
- * open maintenance, and the barn's announcements. On the desk it is a real
- * dashboard: the day's blocks in two columns, announcements down the right.
- * On a phone the same blocks stack, staff's time clock first.
+ * The look is components/home/HomeView (David's approved mockup, 2026-11-28):
+ * an oxblood band with the date and a greeting, stat tiles climbing into it,
+ * then white panels. This file only decides WHAT each role is shown and loads
+ * it on the viewer's own session; it holds no markup of its own beyond the
+ * order of things.
+ *
+ * ADMIN AND STAFF: the day — tiles for the feed board, care, maintenance and
+ * today's lessons; panels for the feed board now, care due this week, open
+ * maintenance and barn news. Three columns on a desk, stacked on a phone
+ * (tiles, Due this week, Feed board, Maintenance, Barn news). Staff's time
+ * clock sits directly under the tiles — the same TimeClock as My timesheet
+ * and /clock.
  *
  * CLIENTS: an offered seat first (time-sensitive), their next lesson, then
- * barn news — side by side on the desk.
+ * barn news.
  *
- * The day blocks are the Barn landing's own (components/barn/DaySummary), so
- * Home and Barn never disagree; each shows only for a role whose gate admits
- * the screen it summarises.
+ * A tile or a panel shows only for a role whose gate admits the screen it
+ * summarises, and only while that feature's flag is on. The facts come from
+ * lib/home.ts, the same loaders the Barn landing reads.
  */
-async function Today({ role }: { role: Role }) {
-  const today = barnToday();
-  const items = (await loadCalendarForRange(today, today)).filter((i) => i.date === today);
-  return (
-    <section className="flex flex-col gap-2 lg:col-span-2">
-      <SectionHeader
-        title="Today"
-        count={items.length ? `${items.length}` : undefined}
-        action={roleCanAccess(role, "/schedule") ? { href: "/schedule", label: "Schedule" } : undefined}
-      />
-      {items.length === 0 ? (
-        <EmptyState title="Nothing on today." />
-      ) : (
-        <ul className="flex flex-col">
-          {items.map((item) => (
-            <CalendarItemRow key={item.id} item={item} />
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-async function Announcements({ role }: { role: Role }) {
-  const announcements = await listAnnouncements(10);
-  const images = await announcementImageUrls(announcements);
-  return (
-    <section className="flex flex-col gap-3">
-      <SectionHeader
-        title="Announcements"
-        action={role === "admin" ? { href: "/manage/announcements", label: "Manage" } : undefined}
-      />
-      {announcements.length === 0 ? (
-        <EmptyState title={role === "parent" ? "No barn news" : "No announcements yet"} />
-      ) : (
-        <AnnouncementFeed announcements={announcements} showAudience={role !== "parent"} images={images} />
-      )}
-    </section>
-  );
+function lessonsTile(instances: LessonInstance[], today: string): HomeTile {
+  const scheduled = instances.filter((i) => i.date === today && i.status === "scheduled");
+  const nowHHMM = barnClockHHMM(new Date(), barn.timezone);
+  const next = scheduled.find((i) => i.start_time.slice(0, 5) > nowHHMM);
+  return {
+    key: "lessons",
+    href: "/schedule",
+    label: "Lessons today",
+    value: scheduled.length,
+    context: scheduled.length === 0 ? "None today" : next ? `Next at ${formatTime(next.start_time)}` : "No more today",
+  };
 }
 
 export default async function HomePage() {
   const role = await currentRole();
+  const state = await getViewer();
+  const fullName = state.status === "viewer" ? state.viewer.profile?.full_name : null;
+  const now = new Date();
+  const today = barnToday();
+
   const news = featureEnabled("announcements");
+  const lessonsOn = featureEnabled("lessons");
+  const band = (overlapped: boolean) => (
+    <HomeBand
+      dateLine={homeDateLine(now)}
+      greeting={homeGreeting(now, fullName)}
+      bell={<NotificationBell variant="band" />}
+      overlapped={overlapped}
+    />
+  );
 
   if (role !== "parent") {
-    const showToday = featureEnabled("lessons") && roleCanAccess(role, "/schedule");
     const showFeed = featureEnabled("tasks") && featureEnabled("horses") && roleCanAccess(role, "/tasks/feed");
     const showCare = featureEnabled("care");
     const showMaintenance = roleCanAccess(role, "/barn/maintenance");
+    const showLessons = lessonsOn && roleCanAccess(role, "/schedule");
+
+    const [feed, due, maintenance, instances, announcements] = await Promise.all([
+      showFeed ? loadFeedNow() : null,
+      showCare ? loadDueThisWeek() : null,
+      showMaintenance ? loadOpenMaintenance() : null,
+      showLessons ? listUpcomingInstances(today, today) : null,
+      news ? listAnnouncements(10) : null,
+    ]);
+
+    // Faces: only for the rows actually drawn.
+    const feedShown = feed?.toFeed.slice(0, FEED_ROWS) ?? [];
+    const dueShown = due?.items.slice(0, DUE_ROWS) ?? [];
+    const feedHorseIds = new Set(feedShown.map((r) => r.horseId));
+    const [photos, images] = await Promise.all([
+      horsePhotoUrls([
+        ...(feed?.horses.filter((h) => feedHorseIds.has(h.id)) ?? []),
+        ...dueShown.map(({ horse }) => horse),
+      ]),
+      announcements ? announcementImageUrls(announcements) : undefined,
+    ]);
+
+    const careHref = roleCanAccess(role, "/manage/care") ? "/manage/care" : "/more/horses";
+    const tiles: HomeTile[] = [];
+    if (feed) {
+      tiles.push({
+        key: "feed",
+        href: "/tasks/feed",
+        label: `To feed · ${BOARD_MEAL_LABELS[feed.meal]}`,
+        value: feed.toFeed.length,
+        context: feed.rows.length === 0 ? "No horses on the board" : `Of ${feed.rows.length} on the board`,
+      });
+    }
+    if (due) {
+      const rest = due.items.length - due.overdue;
+      tiles.push({
+        key: "care",
+        href: careHref,
+        label: "Care overdue",
+        value: due.overdue,
+        context: rest === 0 ? "Nothing else this week" : `${rest} more due this week`,
+        tone: due.overdue > 0 ? "danger" : "default",
+      });
+    }
+    if (maintenance) {
+      const urgent = maintenance.filter((r) => r.priority === "high").length;
+      tiles.push({
+        key: "maintenance",
+        href: "/barn/maintenance",
+        label: "Maintenance open",
+        value: maintenance.length,
+        context: urgent > 0 ? `${urgent} urgent` : "None urgent",
+        contextTone: urgent > 0 ? "warn" : "muted",
+      });
+    }
+    if (instances) tiles.push(lessonsTile(instances, today));
 
     return (
-      <TabPage title="Home" layout="wide" density="normal">
-        {/* Staff: the time clock is the top card — one tap from launch. The
-            same TimeClock as My timesheet and /clock. */}
-        {featureEnabled("clockIn") && roleCanAccess(role, "/clock") && (
-          <div className="lg:max-w-xl">
-            <TimeClock />
-          </div>
-        )}
+      <>
+        {band(tiles.length > 0)}
+        <HomeMain overlapped={tiles.length > 0}>
+          <StatTiles tiles={tiles} />
 
-        <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start lg:gap-10">
-          <div className="flex flex-col gap-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-8">
-            {showToday && <Today role={role} />}
-            {showFeed && <FeedNow />}
-            {showCare && <DueSoon role={role} />}
-            {showMaintenance && <OpenMaintenance />}
-          </div>
-          {news && <Announcements role={role} />}
-        </div>
+          {/* Staff: the time clock, one tap from launch. */}
+          {featureEnabled("clockIn") && roleCanAccess(role, "/clock") && (
+            <div className="lg:max-w-xl">
+              <TimeClock />
+            </div>
+          )}
 
-        <InstallPrompt />
-      </TabPage>
+          <HomeColumns
+            columns={[
+              {
+                key: "barn",
+                phoneOrder: 2,
+                panels: [
+                  feed && (
+                    <FeedPanel
+                      key="feed"
+                      mealLabel={BOARD_MEAL_LABELS[feed.meal]}
+                      href="/tasks/feed"
+                      more={feed.toFeed.length - feedShown.length}
+                      horses={feedShown.map((r) => ({
+                        id: r.horseId,
+                        href: `/tasks/feed/${r.horseId}`,
+                        name: r.barnName ?? r.name,
+                        detail: r.meals[feed.meal].join(" · "),
+                        photoUrl: photos.get(r.horseId) ?? null,
+                      }))}
+                    />
+                  ),
+                  maintenance && (
+                    <MaintenancePanel
+                      key="maintenance"
+                      href="/barn/maintenance"
+                      total={maintenance.length}
+                      rows={maintenance.slice(0, MAINTENANCE_ROWS).map((r) => ({
+                        id: r.id,
+                        title: r.title,
+                        status: r.status === "in_progress" ? "in_progress" : "open",
+                        assignee: r.assigneeName,
+                        urgent: r.priority === "high",
+                      }))}
+                    />
+                  ),
+                ],
+              },
+              {
+                key: "due",
+                phoneOrder: 1,
+                panels: [
+                  due && (
+                    <DuePanel
+                      key="due"
+                      total={due.items.length}
+                      allHref={roleCanAccess(role, "/manage/care") ? "/manage/care" : undefined}
+                      rows={dueShown.map(({ event, horse }) => {
+                        const overdue = (event.due_next ?? "") < due.today;
+                        return {
+                          id: event.id,
+                          href: role === "admin" ? `/manage/horses/${horse.id}` : `/more/horses/${horse.id}`,
+                          name: horse.barn_name || horse.name,
+                          photoUrl: photos.get(horse.id) ?? null,
+                          detail: `${CARE_TYPE_LABELS[event.type]} · ${overdue ? "overdue since" : "due"} ${formatBarnDayLabel(event.due_next!)}`,
+                          overdue,
+                        };
+                      })}
+                    />
+                  ),
+                ],
+              },
+              {
+                key: "news",
+                phoneOrder: 3,
+                panels: [
+                  announcements && (
+                    <NewsPanel
+                      key="news"
+                      announcements={announcements}
+                      images={images}
+                      showAudience
+                      allHref={role === "admin" ? "/manage/announcements" : undefined}
+                      now={now}
+                    />
+                  ),
+                ],
+              },
+            ]}
+          />
+
+          <InstallPrompt />
+        </HomeMain>
+      </>
     );
   }
 
   // --- a client -----------------------------------------------------------------
   // An offered seat is time-sensitive and someone else may be about to take it,
   // so it sits above everything else. RLS scopes offers to this family's riders.
-  const lessonsOn = featureEnabled("lessons");
-  const [offers, instances, riders] = await Promise.all([
+  const [offers, instances, riders, announcements] = await Promise.all([
     lessonsOn ? listOffers({ outstandingOnly: true, recentlyAnsweredMinutes: 10 }) : Promise.resolve([]),
-    lessonsOn ? listUpcomingInstances(barnToday(), addBarnDays(barnToday(), 28)) : Promise.resolve([]),
+    lessonsOn ? listUpcomingInstances(today, addBarnDays(today, 28)) : Promise.resolve([]),
     lessonsOn ? listVisibleRiders() : Promise.resolve([]),
+    news ? listAnnouncements(10) : null,
   ]);
+  const images = announcements ? await announcementImageUrls(announcements) : undefined;
   const riderNames = new Map(riders.map((r) => [r.id, r.name]));
   const instanceById = new Map(instances.map((i) => [i.id, i]));
   const offerCards = offers.map((offer) => {
@@ -126,55 +265,53 @@ export default async function HomePage() {
     return { offer, instance: instance && instance.status === "scheduled" ? instance : null };
   });
   // The soonest scheduled lesson. RLS already limits these to this family's.
-  const nextLesson = instances.filter((i) => i.status === "scheduled")[0] ?? null;
+  const next = instances.filter((i) => i.status === "scheduled")[0] ?? null;
+  const nextLesson: NextLesson | null = next && {
+    weekday: formatBarnDayLabel(next.date).split(",")[0],
+    day: String(Number(next.date.slice(-2))),
+    time: formatTime(next.start_time),
+    detail: `${formatBarnDayLabel(next.date)} · ${next.type === "group" ? "Group" : "Private"} · ${next.duration_min} min`,
+  };
+  const tiles: HomeTile[] = lessonsOn && roleCanAccess(role, "/schedule") ? [lessonsTile(instances, today)] : [];
 
   return (
-    <TabPage title="Home" layout="wide" density="normal">
-      <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start lg:gap-10">
-        <div className="flex flex-col gap-6">
-          {offerCards.map(({ offer, instance }) => (
-            <BackfillOfferCard
-              key={offer.id}
-              offerId={offer.id}
-              status={offer.status}
-              instance={instance}
-              riderName={riderNames.get(offer.rider_id) ?? "Your rider"}
-            />
-          ))}
+    <>
+      {band(tiles.length > 0)}
+      <HomeMain overlapped={tiles.length > 0}>
+        <StatTiles tiles={tiles} />
 
-          {lessonsOn && (
-            <Board label="Next lesson" action={{ href: "/lessons", label: "All lessons" }}>
-              {nextLesson ? (
-                <div className="flex items-start gap-3">
-                  <span
-                    aria-hidden="true"
-                    className="flex size-12 shrink-0 flex-col items-center justify-center gap-0.5 rounded-control border border-line bg-sunk leading-none"
-                  >
-                    <span className="font-condensed text-micro uppercase text-muted">
-                      {formatBarnDayLabel(nextLesson.date).split(",")[0]}
-                    </span>
-                    <span className="font-condensed text-heading font-bold text-ink">{nextLesson.date.slice(-2)}</span>
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="font-condensed text-title font-semibold text-ink">{formatTime(nextLesson.start_time)}</p>
-                    <p className="mt-0.5 text-caption text-muted">{formatBarnDayLabel(nextLesson.date)}</p>
-                    <ChipRow>
-                      <Chip value={nextLesson.type === "group" ? "Group" : "Private"} tone="neutral" />
-                      <Chip value={`${nextLesson.duration_min} min`} icon="clock" tone="neutral" />
-                    </ChipRow>
-                  </div>
-                </div>
-              ) : (
-                <EmptyState title="No lessons booked" />
-              )}
-            </Board>
-          )}
-        </div>
+        <HomeColumns
+          columns={[
+            {
+              key: "lessons",
+              phoneOrder: 1,
+              panels: [
+                ...offerCards.map(({ offer, instance }) => (
+                  <BackfillOfferCard
+                    key={offer.id}
+                    offerId={offer.id}
+                    status={offer.status}
+                    instance={instance}
+                    riderName={riderNames.get(offer.rider_id) ?? "Your rider"}
+                  />
+                )),
+                lessonsOn && <NextLessonPanel key="next" lesson={nextLesson} href="/lessons" />,
+              ],
+            },
+            {
+              key: "news",
+              phoneOrder: 2,
+              panels: [
+                announcements && (
+                  <NewsPanel key="news" announcements={announcements} images={images} showAudience={false} now={now} />
+                ),
+              ],
+            },
+          ]}
+        />
 
-        {news && <Announcements role={role} />}
-      </div>
-
-      <InstallPrompt />
-    </TabPage>
+        <InstallPrompt />
+      </HomeMain>
+    </>
   );
 }

@@ -56,7 +56,7 @@ function daysAgo(posted: string, now: Date): number {
  * The relative half is only useful while it is small — "412 days ago" is worse
  * than the date it replaced — so it drops off after a fortnight.
  */
-function stamp(posted: string, now: Date, relative: boolean): string {
+export function stamp(posted: string, now: Date, relative: boolean): string {
   const date = stampFormatter.format(new Date(posted));
   if (!relative) return date;
 
@@ -68,7 +68,7 @@ function stamp(posted: string, now: Date, relative: boolean): string {
 }
 
 /** The first line of the body, for a row that has not been opened. */
-function snippet(body: string): string {
+export function snippet(body: string): string {
   return body.trim().split(/\n+/, 1)[0] ?? "";
 }
 

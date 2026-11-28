@@ -274,8 +274,23 @@ export const barn = {
      */
     forest: "#2F4A34",
 
-    /** Cancellations, overdue care, destructive actions. 7.57:1 on white. */
+    /**
+     * Cancellations, overdue care, destructive actions. 7.57:1 on white, and
+     * 7.57:1 carrying white (the solid "Overdue" pill). On its own tint
+     * (`dangerSoft` below, the overdue row and the Care overdue tile) it is
+     * 6.31:1; ink on that tint is 14.49:1 and muted 5.28:1.
+     */
     danger: "#9B2C1F",
+
+    /**
+     * AMBER — "urgent, not yet wrong" (urgent maintenance on Home). Danger red
+     * stays for overdue and destructive. `warn` is the TEXT and icon colour:
+     * 7.48:1 on white, 6.61:1 on `warnSoft`. `warnSoft` is the row tint: ink
+     * on it is 15.37:1, muted 5.60:1. Never colour alone: an amber row always
+     * carries the warning icon and the word "Urgent".
+     */
+    warn: "#7A4A00",
+    warnSoft: "#FBF0D9",
 
     /**
      * Secondary text, and the INACTIVE tab label. 6.34:1 on white.

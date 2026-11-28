@@ -75,6 +75,9 @@
   --brand-gold-soft: #f8f2dc;
   --brand-forest-soft: #e9efe9;
   --brand-danger-soft: #f7e7e4;
+  /* Amber: urgent, not yet wrong. Text 7.48:1 on white, 6.61:1 on its tint. */
+  --brand-warn: #7a4a00;
+  --brand-warn-soft: #fbf0d9;
 }
 
 @theme inline {
@@ -106,6 +109,8 @@
   --color-forest-soft: var(--brand-forest-soft);
   --color-danger: var(--brand-danger);
   --color-danger-soft: var(--brand-danger-soft);
+  --color-warn: var(--brand-warn);
+  --color-warn-soft: var(--brand-warn-soft);
 
   /* --- Semantic surfaces ------------------------------------------------ */
   /*

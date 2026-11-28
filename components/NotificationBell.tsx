@@ -11,7 +11,33 @@ import { supabaseConfigured } from "@/lib/env";
  * Phase 0 ships the surface only — the feed is expected to be empty. RLS limits
  * the query to the caller's own notifications, so no filtering is done here.
  */
-export function NotificationBell() {
+
+/**
+ * The bell as it sits in HOME'S OXBLOOD BAND (2026-11-28, David's approved
+ * Home mockup): an outlined 44px button, white on the deep field (15.85:1),
+ * with a gold count badge carrying ink (7.92:1). Gold is decorative
+ * everywhere else; here it carries dark text, the one thing it can legibly
+ * do, and the count is also in the accessible name. Presentational, so the
+ * band can be rendered with a known count.
+ */
+export function BandBell({ unread }: { unread: number }) {
+  const label = unread > 0 ? `Notifications, ${unread} unread` : "Notifications";
+  return (
+    <a
+      href="/notifications"
+      aria-label={label}
+      className="relative inline-flex size-11 shrink-0 items-center justify-center rounded-control border border-white/45 text-white transition-colors duration-150 lg:hover:bg-white/10"
+    >
+      <Icon name="bell" className="size-5.5" />
+      {unread > 0 && (
+        <span className="absolute -right-1.5 -top-1.5 min-w-5 rounded-chip bg-gold px-1 text-center font-condensed text-micro leading-5 text-ink tabular-nums">
+          {unread > 99 ? "99+" : unread}
+        </span>
+      )}
+    </a>
+  );
+}
+export function NotificationBell({ variant = "header" }: { variant?: "header" | "band" } = {}) {
   const [unread, setUnread] = useState(0);
 
   useEffect(() => {
@@ -43,6 +69,8 @@ export function NotificationBell() {
       void supabase.removeChannel(channel);
     };
   }, []);
+
+  if (variant === "band") return <BandBell unread={unread} />;
 
   const label = unread > 0 ? `Notifications, ${unread} unread` : "Notifications";
 

@@ -1,35 +1,23 @@
 import { ListRow, RowList } from "@/components/ui/ListRow";
 import { Chip, ChipRow, EmptyState, SectionHeader } from "@/components/ui/primitives";
-import { barn } from "@/config/barn";
 import { roleCanAccess } from "@/lib/nav";
-import { feedBoardByHorse } from "@/lib/horses";
-import { careDueBetween, careDueSoon, careRecentByHorse } from "@/lib/care";
-import { isRunningLow, listMaintenance, listSupplies } from "@/lib/barn-ops";
-import { addBarnDays, barnToday, formatBarnDayLabel } from "@/lib/dates";
-import { BOARD_MEAL_LABELS, barnClockHHMM, buildBoard, currentMeal } from "@/lib/feed-board";
-import { CARE_TYPE_LABELS, MAINTENANCE_STATUS_LABELS, type CareEvent, type Role } from "@/lib/types";
+import { isRunningLow, listSupplies } from "@/lib/barn-ops";
+import { formatBarnDayLabel } from "@/lib/dates";
+import { BOARD_MEAL_LABELS } from "@/lib/feed-board";
+import { loadDueThisWeek, loadFeedNow, loadOpenMaintenance } from "@/lib/home";
+import { CARE_TYPE_LABELS, MAINTENANCE_STATUS_LABELS, type Role } from "@/lib/types";
 
 /**
- * The barn's day, in summary blocks — shared by the Barn landing and the
- * admin/staff Home dashboard, so both always say the same thing. Each is a
+ * The barn's day, in summary blocks, for the Barn landing. Home shows the
+ * same facts as panels and stat tiles (components/home); both read them
+ * through lib/home.ts, so the two always say the same thing. Each is a
  * server component on the viewer's own session (RLS); the caller decides
  * which a role sees (by the gate on the screen each one summarises).
  */
-const DUE_DAYS = 7;
-
 /** Feed board now: the current meal, how many horses it feeds, care due today. */
 export async function FeedNow() {
-  const today = barnToday();
-  const [board, recent, due] = await Promise.all([
-    feedBoardByHorse(),
-    careRecentByHorse(),
-    careDueBetween(today, today),
-  ]);
-  const dueToday = new Map<string, CareEvent[]>();
-  for (const { event } of due) dueToday.set(event.horse_id, [...(dueToday.get(event.horse_id) ?? []), event]);
-  const rows = buildBoard({ board, recent, dueToday, today, timezone: barn.timezone });
-  const meal = currentMeal(barnClockHHMM(new Date(), barn.timezone), barn.feedMealCutoffs);
-  const fed = rows.filter((r) => r.meals[meal].length > 0).length;
+  const { meal, rows, toFeed } = await loadFeedNow();
+  const fed = toFeed.length;
   const flagged = rows.flatMap((r) => r.notes.filter((n) => n.dueToday).map((n) => ({ horse: r.name, note: n })));
 
   return (
@@ -58,9 +46,7 @@ export async function FeedNow() {
 
 /** Care due in the next week, overdue first. */
 export async function DueSoon({ role }: { role: Role }) {
-  const today = barnToday();
-  const until = addBarnDays(today, DUE_DAYS);
-  const items = (await careDueSoon()).filter(({ event }) => event.due_next && event.due_next <= until);
+  const { today, items } = await loadDueThisWeek();
   const allHref = roleCanAccess(role, "/manage/care") ? "/manage/care" : undefined;
 
   return (
@@ -94,7 +80,7 @@ export async function DueSoon({ role }: { role: Role }) {
 
 /** What is broken: open and in-progress maintenance. */
 export async function OpenMaintenance() {
-  const open = (await listMaintenance()).filter((r) => r.status !== "done");
+  const open = await loadOpenMaintenance();
   return (
     <section className="flex flex-col gap-2">
       <SectionHeader

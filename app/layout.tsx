@@ -151,6 +151,8 @@ const brandVars = {
   "--brand-gold-soft": barn.brand.goldSoft,
   "--brand-forest-soft": barn.brand.forestSoft,
   "--brand-danger-soft": barn.brand.dangerSoft,
+  "--brand-warn": barn.brand.warn,
+  "--brand-warn-soft": barn.brand.warnSoft,
 } as CSSProperties;
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
