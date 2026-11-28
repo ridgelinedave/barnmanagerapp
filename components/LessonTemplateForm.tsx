@@ -9,6 +9,7 @@ import {
 } from "@/app/(app)/manage/lesson-templates/actions";
 import { WEEKDAY_NAMES } from "@/lib/dates";
 import { barn } from "@/config/barn";
+import { NativeSelect } from "@/components/ui/Select";
 
 type Option = { id: string; name: string };
 
@@ -36,7 +37,7 @@ export function LessonTemplateForm({
         <label htmlFor="tpl-weekday" className="text-label font-medium text-ink">
           Day
         </label>
-        <select
+        <NativeSelect
           id="tpl-weekday"
           name="weekday"
           defaultValue="1"
@@ -47,7 +48,7 @@ export function LessonTemplateForm({
               {name}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </div>
 
       <div className="flex flex-col gap-1.5">
@@ -95,7 +96,7 @@ export function LessonTemplateForm({
         <label htmlFor="tpl-duration" className="text-label font-medium text-ink">
           Length
         </label>
-        <select
+        <NativeSelect
           id="tpl-duration"
           name="duration_min"
           defaultValue={String(barn.lessons.privateMin)}
@@ -103,7 +104,7 @@ export function LessonTemplateForm({
         >
           <option value={barn.lessons.privateMin}>{barn.lessons.privateMin} minutes</option>
           <option value={barn.lessons.groupMin}>{barn.lessons.groupMin} minutes</option>
-        </select>
+        </NativeSelect>
       </div>
 
       {/* Only meaningful for a group; a private is always one rider. */}
@@ -127,7 +128,7 @@ export function LessonTemplateForm({
         <label htmlFor="tpl-instructor" className="text-label font-medium text-ink">
           Instructor
         </label>
-        <select
+        <NativeSelect
           id="tpl-instructor"
           name="instructor_id"
           className="min-h-12 w-full rounded-control border border-line bg-surface px-3 text-body text-ink"
@@ -138,14 +139,14 @@ export function LessonTemplateForm({
               {person.name}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </div>
 
       <div className="flex flex-col gap-1.5">
         <label htmlFor="tpl-level" className="text-label font-medium text-ink">
           Level <span className="font-normal text-muted">(optional)</span>
         </label>
-        <select
+        <NativeSelect
           id="tpl-level"
           name="level_id"
           className="min-h-12 w-full rounded-control border border-line bg-surface px-3 text-body text-ink"
@@ -156,7 +157,7 @@ export function LessonTemplateForm({
               {level.name}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </div>
 
       <FormFeedback error={state.error} message={state.message} />

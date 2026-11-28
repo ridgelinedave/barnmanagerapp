@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { FormFeedback } from "@/components/ui/Field";
 import { createEvent, type EventState } from "@/app/(app)/manage/events/actions";
 import { EVENT_TYPES, EVENT_TYPE_LABELS } from "@/lib/types";
+import { NativeSelect } from "@/components/ui/Select";
 
 const EMPTY: EventState = { error: null, message: null };
 
@@ -34,13 +35,13 @@ export function EventForm({ today }: { today: string }) {
         <label htmlFor="event-type" className="text-label font-medium text-ink">
           Kind
         </label>
-        <select id="event-type" name="type" defaultValue="clinic" className={FIELD}>
+        <NativeSelect id="event-type" name="type" defaultValue="clinic" className={FIELD}>
           {EVENT_TYPES.map((type) => (
             <option key={type} value={type}>
               {EVENT_TYPE_LABELS[type]}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </div>
 
       <div className="flex flex-col gap-1.5">
@@ -102,10 +103,10 @@ export function EventForm({ today }: { today: string }) {
         <label htmlFor="event-visibility" className="text-label font-medium text-ink">
           Who sees it
         </label>
-        <select id="event-visibility" name="visibility" defaultValue="all" className={FIELD}>
+        <NativeSelect id="event-visibility" name="visibility" defaultValue="all" className={FIELD}>
           <option value="all">Everyone — families and staff</option>
           <option value="staff">Staff only — internal</option>
-        </select>
+        </NativeSelect>
         <p className="text-caption text-muted">
           Anything set to &ldquo;everyone&rdquo; appears on subscribed family calendars.
         </p>

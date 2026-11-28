@@ -11,6 +11,7 @@ import {
   type ScheduleState,
 } from "@/app/(app)/schedule/actions";
 import type { BackfillOffer, EligibleRider } from "@/lib/types";
+import { NativeSelect } from "@/components/ui/Select";
 
 const EMPTY: ScheduleState = { error: null, message: null };
 
@@ -139,7 +140,7 @@ export function FillSlotForm({
                   Or place someone directly
                 </label>
                 <div className="flex gap-2">
-                  <select
+                  <NativeSelect
                     id={`assign-${instanceId}`}
                     name="rider_id"
                     required
@@ -154,7 +155,7 @@ export function FillSlotForm({
                         {rider.name}
                       </option>
                     ))}
-                  </select>
+                  </NativeSelect>
                   <Button type="submit" variant="secondary" disabled={assignPending}>
                     {assignPending ? "…" : "Assign"}
                   </Button>

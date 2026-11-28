@@ -12,6 +12,7 @@ import {
   type TimesheetState,
 } from "@/app/(app)/manage/timesheets/actions";
 import { formatMinutes } from "@/lib/timeclock";
+import { NativeSelect } from "@/components/ui/Select";
 
 const EMPTY: TimesheetState = { error: null, message: null };
 
@@ -189,7 +190,7 @@ function CorrectionForm({
         <label htmlFor={id("adj")} className="text-label font-medium text-ink">
           Punch being corrected
         </label>
-        <select
+        <NativeSelect
           id={id("adj")}
           name="adjusts_punch_id"
           required
@@ -200,7 +201,7 @@ function CorrectionForm({
               {punch.label}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </div>
 
       <div className="flex gap-2">
@@ -208,14 +209,14 @@ function CorrectionForm({
           <label htmlFor={id("dir")} className="text-label font-medium text-ink">
             Should be
           </label>
-          <select
+          <NativeSelect
             id={id("dir")}
             name="direction"
             className="min-h-12 w-full rounded-control border border-line bg-surface px-3 text-body text-ink"
           >
             <option value="in">In</option>
             <option value="out">Out</option>
-          </select>
+          </NativeSelect>
         </div>
         <div className="flex flex-1 flex-col gap-1.5">
           <label htmlFor={id("at")} className="text-label font-medium text-ink">

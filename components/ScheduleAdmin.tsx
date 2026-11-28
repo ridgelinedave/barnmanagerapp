@@ -9,6 +9,7 @@ import {
   createOneOffInstance,
   type ScheduleState,
 } from "@/app/(app)/schedule/actions";
+import { NativeSelect } from "@/components/ui/Select";
 
 const EMPTY: ScheduleState = { error: null, message: null };
 
@@ -135,7 +136,7 @@ export function OneOffLessonForm({
           <label htmlFor="oneoff-type" className="text-label font-medium text-ink">
             Type
           </label>
-          <select
+          <NativeSelect
             id="oneoff-type"
             name="type"
             defaultValue="private"
@@ -143,13 +144,13 @@ export function OneOffLessonForm({
           >
             <option value="private">Private</option>
             <option value="group">Group</option>
-          </select>
+          </NativeSelect>
         </div>
         <div className="flex flex-1 flex-col gap-1.5">
           <label htmlFor="oneoff-duration" className="text-label font-medium text-ink">
             Length
           </label>
-          <select
+          <NativeSelect
             id="oneoff-duration"
             name="duration_min"
             defaultValue="45"
@@ -157,7 +158,7 @@ export function OneOffLessonForm({
           >
             <option value="45">45 min</option>
             <option value="60">60 min</option>
-          </select>
+          </NativeSelect>
         </div>
       </div>
 
@@ -165,7 +166,7 @@ export function OneOffLessonForm({
         <label htmlFor="oneoff-instructor" className="text-label font-medium text-ink">
           Instructor
         </label>
-        <select
+        <NativeSelect
           id="oneoff-instructor"
           name="instructor_id"
           className="min-h-12 w-full rounded-control border border-line bg-surface px-3 text-body text-ink"
@@ -176,14 +177,14 @@ export function OneOffLessonForm({
               {person.name}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </div>
 
       <div className="flex flex-col gap-1.5">
         <label htmlFor="oneoff-level" className="text-label font-medium text-ink">
           Level <span className="font-normal text-muted">(optional)</span>
         </label>
-        <select
+        <NativeSelect
           id="oneoff-level"
           name="level_id"
           className="min-h-12 w-full rounded-control border border-line bg-surface px-3 text-body text-ink"
@@ -194,7 +195,7 @@ export function OneOffLessonForm({
               {level.name}
             </option>
           ))}
-        </select>
+        </NativeSelect>
         <p className="text-caption text-muted">
           Limits who can be offered the spot if it opens up. Leave as Any to allow everyone.
         </p>

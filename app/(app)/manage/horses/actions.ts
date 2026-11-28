@@ -150,7 +150,7 @@ export async function updateHorse(
   if (height === undefined) return { error: HEIGHT_HELP, message: null };
 
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("horses")
     .update({
       name,
@@ -164,9 +164,14 @@ export async function updateHorse(
       notes: optional(formData, "notes"),
       active: formData.get("active") === "on",
     })
-    .eq("id", id);
+    .eq("id", id)
+    .select("id");
 
   if (error) return { error: error.message, message: null };
+  // An update the database let through but that touched no row (the horse
+  // was deleted, or the policy excluded it) is NOT a save. It used to answer
+  // "Saved." regardless.
+  if (!data?.length) return { error: "That horse could not be saved. Refresh and try again.", message: null };
 
   revalidate(id);
   return { error: null, message: "Saved." };

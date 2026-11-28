@@ -1,4 +1,5 @@
 import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import { NativeSelect } from "@/components/ui/Select";
 
 /**
  * Form controls.
@@ -63,19 +64,22 @@ export function Textarea({
   return <textarea rows={rows} className={`${CONTROL} py-2.5 ${className}`} {...rest} />;
 }
 
+/**
+ * The styled dropdown. It is NativeSelect underneath, so its value survives
+ * the form reset React runs after a save (see ui/Select.tsx for the bug).
+ */
 export function Select({
   className = "",
   children,
   ...rest
 }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
-    <select className={`${CONTROL} ${className}`} {...rest}>
+    <NativeSelect className={`${CONTROL} ${className}`} {...rest}>
       {children}
-    </select>
+    </NativeSelect>
   );
 }
 
-/** A checkbox that is a real 48px row, not a 16px square to aim at. */
 export function CheckRow({
   label,
   ...rest

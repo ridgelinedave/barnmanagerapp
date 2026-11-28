@@ -20,6 +20,7 @@ import {
   type FeedPlan,
   type Horse,
 } from "@/lib/types";
+import { NativeSelect } from "@/components/ui/Select";
 
 const EMPTY: HorseAdminState = { error: null, message: null };
 
@@ -94,7 +95,7 @@ export function HorseForm({
         <label htmlFor="horse-owner" className="text-label font-medium text-ink">
           Owner
         </label>
-        <select
+        <NativeSelect
           id="horse-owner"
           name="owner_family_id"
           defaultValue={horse?.owner_family_id ?? ""}
@@ -106,7 +107,7 @@ export function HorseForm({
               {family.name}
             </option>
           ))}
-        </select>
+        </NativeSelect>
         <p className="text-caption text-muted">
           The owning family can read this horse&apos;s full record and feed chart. Everyone else
           sees only the name and photo, and only if their rider rides it.
@@ -160,14 +161,14 @@ export function HorseForm({
         <label htmlFor="horse-sex" className="text-label font-medium text-ink">
           Sex <span className="font-normal text-muted">(optional)</span>
         </label>
-        <select id="horse-sex" name="sex" defaultValue={horse?.sex ?? ""} className={FIELD}>
+        <NativeSelect id="horse-sex" name="sex" defaultValue={horse?.sex ?? ""} className={FIELD}>
           <option value="">Not set</option>
           {HORSE_SEXES.map((sex) => (
             <option key={sex} value={sex}>
               {HORSE_SEX_LABELS[sex]}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </div>
 
       <div className="flex flex-col gap-1.5">
@@ -257,13 +258,13 @@ export function AssignRiderForm({
         <label htmlFor="assign-rider" className="text-label font-medium text-ink">
           Add a rider
         </label>
-        <select id="assign-rider" name="rider_id" required className={FIELD}>
+        <NativeSelect id="assign-rider" name="rider_id" required className={FIELD}>
           {riders.map((rider) => (
             <option key={rider.id} value={rider.id}>
               {rider.name}
             </option>
           ))}
-        </select>
+        </NativeSelect>
         <p className="text-caption text-muted">
           Their family will see this horse&apos;s name and photo — never the breed, notes or feed
           chart.
@@ -304,13 +305,13 @@ export function FeedPlanForm({
         <label htmlFor="plan-meal" className="text-label font-medium text-ink">
           Meal
         </label>
-        <select id="plan-meal" name="meal" defaultValue={first?.meal ?? "am"} className={FIELD}>
+        <NativeSelect id="plan-meal" name="meal" defaultValue={first?.meal ?? "am"} className={FIELD}>
           {MEALS.map((meal) => (
             <option key={meal} value={meal}>
               {MEAL_LABELS[meal]}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </div>
 
       <div className="flex flex-col gap-1.5">
