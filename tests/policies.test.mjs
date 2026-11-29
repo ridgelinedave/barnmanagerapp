@@ -7556,6 +7556,1147 @@ async function main() {
     }
   }
 
+  // ===========================================================================
+  // STUDENT PAPERWORK (migration 0033). The assertions listed at the foot of
+  // supabase/migrations/20261128000100_student_paperwork.sql, in that order of
+  // concern. Every deny has its positive control first and a re-read after.
+  //
+  // The section owns everything it makes: its templates are named
+  // "[policytest] …" (deleting a template cascades to its submissions), and
+  // the fixture riders, the fixture families, the handbook body it edits and
+  // the booking switch are all put back in `finally`, so the suite passes
+  // twice in a row with no re-seed.
+  //
+  // The direct connection is used for exactly three things PostgREST cannot
+  // do: PLANTING the mismatched row the cross-family block is about (the
+  // service-role path, which no guard binds), trying the position-3 contact
+  // as the service role, and restoring rows no policy lets anyone restore
+  // (a notification, a handbook section's updated_by).
+  //
+  // "The waiver" is every ACTIVE packet external-signature template, so any
+  // such template that already exists is switched off for the length of this
+  // section and switched back on in `finally` — otherwise a fixture rider's
+  // flag would depend on a form this section does not own.
+  // ===========================================================================
+  console.log("\n\n═══ student paperwork (0033) — waiver, intake, handbook, booking switch ═══\n");
+  {
+    const db = new pg.Client({
+      connectionString: DB_URL,
+      ssl: { rejectUnauthorized: false },
+      connectionTimeoutMillis: 15000,
+    });
+    await db.connect();
+
+    const adminProfile = users.admin.profileId;
+    const RIDER_COLS = "name, dob, pronouns, stated_level, guardian_name, media_release, media_release_at";
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const sameInstant = (a, b) => Boolean(a) && Boolean(b) && new Date(a).getTime() === new Date(b).getTime();
+    const riderRow = async (id) => (await admin.from("riders").select(RIDER_COLS).eq("id", id).maybeSingle()).data;
+    const familyRow = async (id) =>
+      (await admin.from("families").select("phone, email, address").eq("id", id).maybeSingle()).data;
+    const contactsOf = async (id) =>
+      (await admin.from("emergency_contacts").select("position, name, phone, relationship").eq("rider_id", id).order("position"))
+        .data ?? [];
+    const submission = async (id) => (await admin.from("form_submissions").select("*").eq("id", id).maybeSingle()).data;
+    const without = async (client) => {
+      const { data, error } = await client.rpc("riders_without_waiver");
+      const ids = (data ?? []).map((row) => (typeof row === "string" ? row : Object.values(row)[0]));
+      return { ids, error };
+    };
+    const apply = (client, id, accept = []) => client.rpc("apply_intake", { p_submission: id, p_accept: accept });
+    const refused = async (promise) => !(await refusalMode(promise)).startsWith("ALLOWED");
+
+    const PDF = new TextEncoder().encode("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n");
+    const pdf = () => new Blob([PDF], { type: "application/pdf" });
+    const putPdf = (client, path) =>
+      client.storage.from("signed-forms").upload(path, pdf(), { upsert: true, contentType: "application/pdf" });
+    const readsPdf = async (client, path) => {
+      const { data, error } = await client.storage.from("signed-forms").download(path);
+      return !error && Boolean(data) && data.size > 0;
+    };
+
+    // What this section must put back.
+    const original = {
+      riders: (await db.query(
+        "select id, name, dob::text as dob, pronouns, stated_level, guardian_name, media_release, media_release_at from public.riders where id = any($1)",
+        [[riderId, controlRiderId]],
+      )).rows,
+      families: (await db.query("select id, phone, email, address from public.families where id = any($1)", [
+        [familyId, controlFamilyId],
+      ])).rows,
+      handbook: null,
+      otherWaivers: [],
+    };
+    const madeInstances = [];
+    const madeObjects = [];
+
+    const cleanUp = async () => {
+      await db.query("update public.barn_settings set require_waiver_to_book = false where require_waiver_to_book");
+      await db.query("delete from public.form_templates where name like '[policytest]%'");
+      await db.query("delete from public.emergency_contacts where rider_id = any($1)", [[riderId, controlRiderId]]);
+      await db.query(
+        "delete from public.notifications where type = 'paperwork_reminder' and body like '[policytest]%'",
+      );
+    };
+
+    try {
+      // A run that died half-way must not decide this one.
+      await cleanUp();
+      for (const id of [riderId, controlRiderId]) {
+        await db.query(
+          "update public.riders set dob = null, pronouns = null, stated_level = null, guardian_name = null, media_release = null, media_release_at = null where id = $1",
+          [id],
+        );
+      }
+      await db.query("update public.families set phone = null, email = null, address = null where id = any($1)", [
+        [familyId, controlFamilyId],
+      ]);
+      {
+        const { rows } = await db.query(
+          "select id from public.form_templates where active and new_student_packet and kind = 'external_signature'",
+        );
+        original.otherWaivers = rows.map((r) => r.id);
+        if (original.otherWaivers.length) {
+          await admin.from("form_templates").update({ active: false }).in("id", original.otherWaivers);
+        }
+      }
+
+      // --- function exposure ---------------------------------------------------
+      console.log("function exposure");
+      {
+        const inventory = new Map(parseMigrationFunctions().map((fn) => [fn.name, fn]));
+        for (const name of ["intake_pick", "rider_has_signed_waiver"]) {
+          const fn = inventory.get(name);
+          check(
+            `${name}() is classified internal — revoked from anon and authenticated, granted to neither`,
+            Boolean(fn) && fn.revokedFrom.has("anon") && fn.revokedFrom.has("authenticated") && !fn.grantedTo.has("authenticated"),
+            fn ? `revoked from ${[...fn.revokedFrom].join(", ")}` : "not found in the migrations",
+          );
+        }
+        for (const name of ["apply_intake", "riders_without_waiver"]) {
+          const fn = inventory.get(name);
+          check(
+            `${name}() is classified an entry point — granted to authenticated`,
+            Boolean(fn) && fn.grantedTo.has("authenticated") && fn.revokedFrom.has("anon"),
+            fn ? `granted to ${[...fn.grantedTo].join(", ")}` : "not found in the migrations",
+          );
+        }
+        const internalCalls = [
+          ["intake_pick", { p_current: "a", p_new: "b", p_take: true }],
+          ["rider_has_signed_waiver", { p_rider: riderId }],
+        ];
+        for (const [name, args] of internalCalls) {
+          for (const [label, client] of [["a client", parent], ["anon", anon]]) {
+            const { error } = await client.rpc(name, args);
+            check(
+              `${label} CANNOT execute ${name}() — internal`,
+              blockedAtTheDoor(error),
+              error ? `it ran and returned ${error.code}: ${error.message}` : "no error — the function executed",
+            );
+          }
+        }
+        for (const name of ["form_submissions_guard", "handbook_sections_guard", "lesson_riders_require_waiver"]) {
+          check(`${name}() is a trigger function`, inventory.get(name)?.returnsTrigger === true);
+          for (const [label, client] of [["a client", parent], ["anon", anon]]) {
+            const { error } = await client.rpc(name);
+            check(
+              `${label} CANNOT call the trigger function ${name}()`,
+              blockedAtTheDoor(error),
+              error ? `it ran and returned ${error.code}: ${error.message}` : "no error — the function executed",
+            );
+          }
+        }
+        {
+          const { error } = await admin.rpc("riders_without_waiver");
+          check("control: the admin CAN reach riders_without_waiver()", !error, error?.message);
+          const res = await apply(admin, null);
+          check(
+            "control: the admin CAN reach apply_intake() — it runs and answers on its own terms",
+            Boolean(res.error) && !blockedAtTheDoor(res.error),
+            res.error ? `${res.error.code} ${res.error.message}` : "no error for a null submission",
+          );
+        }
+        {
+          const a = await anon.rpc("riders_without_waiver");
+          check("anon is REFUSED riders_without_waiver()", blockedAtTheDoor(a.error), a.error?.message ?? "it ran signed-out");
+          const b = await apply(anon, null);
+          check("anon is REFUSED apply_intake()", blockedAtTheDoor(b.error), b.error?.message ?? "it ran signed-out");
+        }
+      }
+
+      // --- templates -----------------------------------------------------------
+      console.log("\ntemplates");
+      const newTemplate = async (row) =>
+        (await admin.from("form_templates").insert({ required: false, active: true, ...row }).select().single());
+      const tWaiver = await newTemplate({
+        name: "[policytest] Waiver",
+        kind: "external_signature",
+        external_url: "https://example.com/policytest-waiver",
+        applies_to: "rider",
+        new_student_packet: true,
+      });
+      check(
+        "control: the admin creates an external-signature template with an https URL",
+        !tWaiver.error && tWaiver.data?.kind === "external_signature",
+        tWaiver.error?.message,
+      );
+      const waiverId = tWaiver.data.id;
+      const tIntake = (await newTemplate({ name: "[policytest] Intake", kind: "intake", applies_to: "rider" })).data;
+      const tIntake2 = (await newTemplate({ name: "[policytest] Intake 2", kind: "intake", applies_to: "rider" })).data;
+      const tNative = (await newTemplate({ name: "[policytest] Native", kind: "native", applies_to: "rider" })).data;
+      const tFamily = (await newTemplate({ name: "[policytest] Per client", kind: "native", applies_to: "family" })).data;
+      check(
+        "control: the admin creates intake, native per-rider and native per-client templates",
+        Boolean(tIntake?.id && tIntake2?.id && tNative?.id && tFamily?.id),
+      );
+      {
+        const insert = (row) => admin.from("form_templates").insert({ required: false, ...row }).select();
+        check(
+          "an external-signature template with NO URL is refused",
+          await refused(insert({ name: "[policytest] bad 1", kind: "external_signature", applies_to: "rider" })),
+        );
+        check(
+          "an external-signature template with an http URL is refused",
+          await refused(
+            insert({ name: "[policytest] bad 2", kind: "external_signature", applies_to: "rider", external_url: "http://example.com/w" }),
+          ),
+        );
+        check(
+          "a native template WITH a URL is refused",
+          await refused(insert({ name: "[policytest] bad 3", kind: "native", applies_to: "rider", external_url: "https://example.com/w" })),
+        );
+        check(
+          "an intake template scoped to the client is refused",
+          await refused(insert({ name: "[policytest] bad 4", kind: "intake", applies_to: "family" })),
+        );
+        const { data: bad } = await admin.from("form_templates").select("id").like("name", "[policytest] bad%");
+        check("…and none of the four exists", (bad?.length ?? 0) === 0, `${bad?.length} row(s) landed`);
+      }
+      {
+        const { data } = await parent.from("form_templates").select("id, external_url").eq("id", waiverId).maybeSingle();
+        check(
+          "a client reads the active template and its URL",
+          data?.external_url === "https://example.com/policytest-waiver",
+          JSON.stringify(data),
+        );
+        const { data: staffSees, error } = await staff.from("form_templates").select("id").eq("id", waiverId);
+        check("staff read NO template", !error && (staffSees?.length ?? 0) === 0, `saw ${staffSees?.length}`);
+      }
+
+      // --- emergency contacts (before the intake fills them) --------------------
+      console.log("\nemergency_contacts");
+      {
+        const made = await admin
+          .from("emergency_contacts")
+          .insert({ rider_id: riderId, position: 1, name: "Policy Contact", phone: "555-0140", relationship: "Aunt" })
+          .select()
+          .single();
+        check("control: the admin inserts a contact for family A's rider", !made.error && Boolean(made.data?.id), made.error?.message);
+        const ecId = made.data?.id;
+        const seenBy = async (client) => ((await client.from("emergency_contacts").select("id").eq("id", ecId)).data ?? []).length;
+        check("family A reads it", (await seenBy(parent)) === 1);
+        check("staff read it", (await seenBy(staff)) === 1);
+        check("family B CANNOT read it", (await seenBy(parent2)) === 0);
+        check("anon CANNOT read it", (await seenBy(anon)) === 0);
+        for (const [label, client] of [["family A", parent], ["staff", staff]]) {
+          check(
+            `${label} CANNOT insert a contact`,
+            await refused(client.from("emergency_contacts").insert({ rider_id: riderId, position: 2, name: "Planted" }).select()),
+          );
+          check(
+            `${label} CANNOT update a contact`,
+            await refused(client.from("emergency_contacts").update({ name: "Changed" }).eq("id", ecId).select()),
+          );
+          check(
+            `${label} CANNOT delete a contact`,
+            await refused(client.from("emergency_contacts").delete().eq("id", ecId).select()),
+          );
+        }
+        const after = await contactsOf(riderId);
+        check(
+          "…the contact is unchanged and still the only one",
+          after.length === 1 && after[0].name === "Policy Contact" && after[0].phone === "555-0140",
+          JSON.stringify(after),
+        );
+        check(
+          "a third contact (position 3) is refused for the admin",
+          await refused(admin.from("emergency_contacts").insert({ rider_id: riderId, position: 3, name: "Third" }).select()),
+        );
+        let serviceError = null;
+        try {
+          await db.query("insert into public.emergency_contacts (rider_id, position, name) values ($1, 3, 'Third')", [riderId]);
+        } catch (error) {
+          serviceError = error;
+        }
+        check("…and for the service role", serviceError?.code === "23514", serviceError?.message ?? "the insert landed");
+        check("…still one contact", (await contactsOf(riderId)).length === 1);
+        const gone = await admin.from("emergency_contacts").delete().eq("id", ecId).select();
+        check("control: the admin CAN delete it", !gone.error && gone.data?.length === 1, gone.error?.message);
+      }
+
+      // --- barn_settings ---------------------------------------------------------
+      console.log("\nbarn_settings");
+      const switchIs = async () =>
+        (await admin.from("barn_settings").select("require_waiver_to_book")).data?.map((r) => r.require_waiver_to_book);
+      {
+        for (const [label, client] of [["the admin", admin], ["staff", staff], ["a client", parent]]) {
+          const { data, error } = await client.from("barn_settings").select("id, require_waiver_to_book");
+          check(
+            `control: ${label} reads the one settings row, switch off`,
+            !error && data?.length === 1 && data[0].require_waiver_to_book === false,
+            error?.message ?? JSON.stringify(data),
+          );
+        }
+        for (const [label, client] of [["staff", staff], ["a client", parent]]) {
+          check(
+            `${label} CANNOT turn the switch on`,
+            await refused(client.from("barn_settings").update({ require_waiver_to_book: true }).eq("id", true).select()),
+          );
+        }
+        check("…the switch is still off", same(await switchIs(), [false]), JSON.stringify(await switchIs()));
+        check(
+          "the admin CANNOT insert a second settings row",
+          await refused(admin.from("barn_settings").insert({ id: false }).select()),
+        );
+        check(
+          "…nor a duplicate of the first",
+          await refused(admin.from("barn_settings").insert({ id: true }).select()),
+        );
+        for (const [label, client] of [["the admin", admin], ["staff", staff], ["a client", parent]]) {
+          check(`${label} CANNOT delete the settings row`, await refused(client.from("barn_settings").delete().eq("id", true).select()));
+        }
+        check("…there is still exactly one row, switch off", same(await switchIs(), [false]), JSON.stringify(await switchIs()));
+      }
+
+      // --- external signature ------------------------------------------------------
+      console.log("\nexternal signature");
+      const wA = (
+        await admin
+          .from("form_submissions")
+          .insert({ template_id: waiverId, family_id: familyId, rider_id: riderId, status: "pending" })
+          .select()
+          .single()
+      ).data;
+      {
+        const { data } = await parent.from("form_submissions").select("id, status").eq("id", wA?.id).maybeSingle();
+        check(
+          "control: the admin issues the waiver to family A's rider and family A reads it, pending",
+          data?.id === wA?.id && data?.status === "pending",
+          JSON.stringify(data),
+        );
+        check(
+          "family A CANNOT complete the waiver by typing a name",
+          await refused(parent.from("form_submissions").update({ status: "complete", signed_name: "Typed Name" }).eq("id", wA.id).select()),
+        );
+        check(
+          "family A CANNOT set signed_externally_on, marked_signed_by, signed_note or intake_dismissed on it",
+          await refused(
+            parent
+              .from("form_submissions")
+              .update({
+                signed_externally_on: "2026-11-01",
+                marked_signed_by: users.parent.profileId,
+                signed_note: "client note",
+                intake_dismissed: ["phone"],
+              })
+              .eq("id", wA.id)
+              .select(),
+          ),
+        );
+        const after = await submission(wA.id);
+        check(
+          "…it is still pending, unsigned and untouched",
+          after?.status === "pending" &&
+            after.signed_name === null &&
+            after.signed_externally_on === null &&
+            after.marked_signed_by === null &&
+            after.signed_note === null &&
+            same(after.intake_dismissed, []),
+          JSON.stringify(after),
+        );
+        await assertCannotSee("family B CANNOT read family A's waiver", parent2, "form_submissions", wA.id);
+        await assertCannotSee("staff CANNOT read family A's waiver", staff, "form_submissions", wA.id);
+      }
+
+      // A client's own insert arrives with the barn's columns cleared. This row
+      // is also the cross-family block's control: a client CAN start a form
+      // for their own rider.
+      const iAInsert = await parent
+        .from("form_submissions")
+        .insert({
+          template_id: tIntake.id,
+          family_id: familyId,
+          rider_id: riderId,
+          status: "complete",
+          signed_name: "Faked On Insert",
+          signed_externally_on: "2026-11-01",
+          marked_signed_by: adminProfile,
+          signed_note: "client note",
+          intake_dismissed: ["phone"],
+        })
+        .select()
+        .single();
+      const iA = iAInsert.data;
+      {
+        check(
+          "control: family A CAN start an intake for THEIR OWN rider",
+          !iAInsert.error && Boolean(iA?.id),
+          iAInsert.error?.message,
+        );
+        const row = await submission(iA?.id);
+        check(
+          "…and it arrives pending, with signed_externally_on, marked_signed_by, signed_note and intake_dismissed cleared",
+          row?.status === "pending" &&
+            row.signed_name === null &&
+            row.signed_externally_on === null &&
+            row.marked_signed_by === null &&
+            row.signed_note === null &&
+            same(row.intake_dismissed, []),
+          JSON.stringify(row),
+        );
+        const upd = await parent
+          .from("form_submissions")
+          .update({
+            data: { probe: 1 },
+            signed_externally_on: "2026-11-01",
+            marked_signed_by: adminProfile,
+            signed_note: "client note",
+            intake_dismissed: ["phone"],
+          })
+          .eq("id", iA.id)
+          .select();
+        const after = await submission(iA.id);
+        check(
+          "control: family A's update to their own pending intake lands (the answers are stored)",
+          !upd.error && after?.data?.probe === 1,
+          upd.error?.message ?? JSON.stringify(after?.data),
+        );
+        check(
+          "…but signed_externally_on, marked_signed_by, signed_note and intake_dismissed did NOT move",
+          after?.signed_externally_on === null &&
+            after.marked_signed_by === null &&
+            after.signed_note === null &&
+            same(after.intake_dismissed, []) &&
+            after.status === "pending",
+          JSON.stringify(after),
+        );
+      }
+
+      // --- riders_without_waiver, while nobody has signed ---------------------------
+      console.log("\nriders_without_waiver()");
+      {
+        const a = await without(admin);
+        check(
+          "control: the admin gets both unsigned fixture riders",
+          !a.error && a.ids.includes(riderId) && a.ids.includes(controlRiderId),
+          a.error?.message ?? `${a.ids.length} rider(s)`,
+        );
+        const s = await without(staff);
+        check("staff get family A's rider", !s.error && s.ids.includes(riderId), s.error?.message);
+        const p = await without(parent);
+        check("family A gets ONLY their own rider", !p.error && same(p.ids, [riderId]), JSON.stringify(p.ids));
+        const p2 = await without(parent2);
+        check(
+          "family B gets their own rider and NOT family A's",
+          !p2.error && p2.ids.includes(controlRiderId) && !p2.ids.includes(riderId),
+          JSON.stringify(p2.ids),
+        );
+        await admin.from("form_templates").update({ active: false }).eq("id", waiverId);
+        const none = await without(admin);
+        check("with no active waiver template it returns nobody", !none.error && none.ids.length === 0, `${none.ids.length} rider(s)`);
+        await admin.from("form_templates").update({ active: true }).eq("id", waiverId);
+        check("control: active again, the rider is back", (await without(admin)).ids.includes(riderId));
+      }
+
+      // --- the booking switch ----------------------------------------------------------
+      console.log("\nthe booking switch");
+      const newInstance = async (startTime) => {
+        const { data } = await admin
+          .from("lesson_instances")
+          .insert({ template_id: null, date: "2099-06-01", start_time: startTime, duration_min: 45, type: "private", level_id: null, max_riders: 1 })
+          .select()
+          .single();
+        if (data) madeInstances.push(data.id);
+        return data;
+      };
+      const offerFor = async (instanceId) => {
+        await admin.rpc("send_backfill_offers", { instance: instanceId, rider_ids: [riderId] });
+        return (await admin.from("backfill_offers").select("id, status").eq("instance_id", instanceId).eq("rider_id", riderId).maybeSingle()).data;
+      };
+      const seat = async (instanceId) =>
+        (await admin.from("lesson_riders").select("status").eq("instance_id", instanceId).eq("rider_id", riderId).maybeSingle()).data;
+      const lessonOff = await newInstance("09:00:00");
+      const lessonOn = await newInstance("10:00:00");
+      const lessonAdmin = await newInstance("11:00:00");
+      {
+        const offer = await offerFor(lessonOff.id);
+        check("control: an offer is out for the unsigned rider", offer?.status === "sent", `saw ${offer?.status}`);
+        const res = await parent.rpc("respond_to_backfill_offer", { offer: offer?.id, accept: true });
+        check(
+          "switch OFF (control): family A accepts a seat for an unsigned rider and is booked",
+          res.data === "accepted" && (await seat(lessonOff.id))?.status === "backfilled",
+          res.error?.message ?? String(res.data),
+        );
+      }
+      const offerOn = await offerFor(lessonOn.id);
+      {
+        const on = await admin.from("barn_settings").update({ require_waiver_to_book: true }).eq("id", true).select("id");
+        check(
+          "control: the admin CAN turn the switch on",
+          !on.error && on.data?.length === 1 && same(await switchIs(), [true]),
+          on.error?.message,
+        );
+        check("control: a second offer is out", offerOn?.status === "sent", `saw ${offerOn?.status}`);
+        const res = await parent.rpc("respond_to_backfill_offer", { offer: offerOn?.id, accept: true });
+        check(
+          "switch ON: the same accept is REFUSED for the unsigned rider",
+          Boolean(res.error) && res.data !== "accepted",
+          res.error ? "" : `it returned ${res.data}`,
+        );
+        check("…no seat was taken", (await seat(lessonOn.id)) === null, JSON.stringify(await seat(lessonOn.id)));
+        const { data: still } = await admin.from("backfill_offers").select("status").eq("id", offerOn.id).maybeSingle();
+        check("…and the offer is still open", still?.status === "sent", `saw ${still?.status}`);
+        const booked = await admin
+          .from("lesson_riders")
+          .insert({ instance_id: lessonAdmin.id, rider_id: riderId, status: "booked" })
+          .select();
+        check(
+          "switch ON: the admin CAN still book the unsigned rider",
+          !booked.error && booked.data?.length === 1,
+          booked.error?.message,
+        );
+      }
+
+      // --- the admin marks it signed -----------------------------------------------------
+      console.log("\nmarked signed by the barn");
+      {
+        const marked = await admin
+          .from("form_submissions")
+          .update({ status: "complete", signed_externally_on: "2026-11-01", marked_signed_by: users.staff.profileId })
+          .eq("id", wA.id)
+          .select();
+        check("control: the admin marks the waiver signed", !marked.error && marked.data?.length === 1, marked.error?.message);
+        const after = await submission(wA.id);
+        check(
+          "…it is complete, dated, and marked_signed_by is the ADMIN though another profile was sent",
+          after?.status === "complete" && after.signed_externally_on === "2026-11-01" && after.marked_signed_by === adminProfile,
+          JSON.stringify(after),
+        );
+        for (const [label, client] of [["the admin", admin], ["staff", staff], ["family A", parent]]) {
+          const r = await without(client);
+          check(`once signed, the rider is gone from the flag for ${label}`, !r.error && !r.ids.includes(riderId), JSON.stringify(r.ids));
+        }
+        check("control: the unsigned control rider is still flagged", (await without(admin)).ids.includes(controlRiderId));
+
+        const res = await parent.rpc("respond_to_backfill_offer", { offer: offerOn?.id, accept: true });
+        check(
+          "switch ON: the accept SUCCEEDS once the waiver is marked signed",
+          res.data === "accepted" && (await seat(lessonOn.id))?.status === "backfilled",
+          res.error?.message ?? String(res.data),
+        );
+        const off = await admin.from("barn_settings").update({ require_waiver_to_book: false }).eq("id", true).select("id");
+        check("the switch is restored to off", !off.error && same(await switchIs(), [false]), off.error?.message);
+      }
+      {
+        const nA = (
+          await admin
+            .from("form_submissions")
+            .insert({ template_id: tNative.id, family_id: familyId, rider_id: riderId, status: "pending" })
+            .select()
+            .single()
+        ).data;
+        check("control: a pending submission of a NATIVE template exists", nA?.status === "pending");
+        check(
+          "the admin CANNOT set signed_externally_on on a native template's submission",
+          await refused(
+            admin.from("form_submissions").update({ status: "complete", signed_externally_on: "2026-11-01" }).eq("id", nA.id).select(),
+          ),
+        );
+        let after = await submission(nA.id);
+        check("…it is still pending with no date", after?.status === "pending" && after.signed_externally_on === null, JSON.stringify(after));
+        const noted = await admin.from("form_submissions").update({ signed_note: "a note with no date" }).eq("id", nA.id).select();
+        after = await submission(nA.id);
+        check(
+          "a signed_note the admin sets with no signing date is cleared by the guard",
+          !noted.error && after?.signed_note === null,
+          noted.error?.message ?? `signed_note ${after?.signed_note}`,
+        );
+
+        const wB = (
+          await admin
+            .from("form_submissions")
+            .insert({ template_id: waiverId, family_id: controlFamilyId, rider_id: controlRiderId, status: "pending" })
+            .select()
+            .single()
+        ).data;
+        check("control: a pending waiver exists for family B's rider", wB?.status === "pending");
+        check(
+          "a signing date on a form still PENDING is refused (CHECK), for the admin too",
+          await refused(admin.from("form_submissions").update({ signed_externally_on: "2026-11-01" }).eq("id", wB.id).select()),
+        );
+        after = await submission(wB.id);
+        check("…it is still pending with no date", after?.status === "pending" && after.signed_externally_on === null, JSON.stringify(after));
+      }
+
+      // --- bulk mark -------------------------------------------------------------------------
+      console.log("\nbulk mark");
+      let bulkA = null;
+      {
+        await admin.from("form_submissions").delete().eq("template_id", waiverId);
+        const waivers = async () =>
+          (await admin.from("form_submissions").select("*").eq("template_id", waiverId).order("family_id")).data ?? [];
+        const flagged = await without(admin);
+        check(
+          "control: two riders with no waiver submission, both flagged",
+          (await waivers()).length === 0 && flagged.ids.includes(riderId) && flagged.ids.includes(controlRiderId),
+          `${(await waivers()).length} row(s)`,
+        );
+        const rows = [
+          { template_id: waiverId, family_id: familyId, rider_id: riderId, status: "pending" },
+          { template_id: waiverId, family_id: controlFamilyId, rider_id: controlRiderId, status: "pending" },
+        ];
+        const issue = (client) =>
+          client
+            .from("form_submissions")
+            .upsert(rows, { onConflict: "template_id,family_id,rider_id", ignoreDuplicates: true })
+            .select();
+        const mark = (client) =>
+          client
+            .from("form_submissions")
+            .update({ status: "complete", signed_externally_on: "2026-10-01", signed_note: "Signed on paper before the app" })
+            .eq("template_id", waiverId)
+            .eq("status", "pending")
+            .in("rider_id", [riderId, controlRiderId])
+            .select("id");
+        for (const [label, client] of [["staff", staff], ["a client", parent]]) {
+          check(`${label} CANNOT issue the two waivers`, await refused(issue(client)));
+          check(`${label} CANNOT mark them signed`, await refused(mark(client)));
+        }
+        check("…there are still no rows, and nothing is complete", (await waivers()).length === 0, `${(await waivers()).length} row(s)`);
+
+        const issued = await issue(admin);
+        const marked = await mark(admin);
+        check(
+          "control: the admin issues both and marks both signed in two statements",
+          !issued.error && !marked.error && marked.data?.length === 2,
+          issued.error?.message ?? marked.error?.message ?? `marked ${marked.data?.length}`,
+        );
+        const after = await waivers();
+        check(
+          "…both are complete with the one date, marked by the admin, the note stored, and no PDF",
+          after.length === 2 &&
+            after.every(
+              (r) =>
+                r.status === "complete" &&
+                r.signed_externally_on === "2026-10-01" &&
+                r.marked_signed_by === adminProfile &&
+                r.signed_note === "Signed on paper before the app" &&
+                r.document_path === null,
+            ),
+          JSON.stringify(after.map((r) => [r.status, r.signed_externally_on, r.marked_signed_by, r.signed_note, r.document_path])),
+        );
+        const now = await without(admin);
+        check(
+          "riders_without_waiver() no longer returns the two riders",
+          !now.error && !now.ids.includes(riderId) && !now.ids.includes(controlRiderId),
+          JSON.stringify(now.ids),
+        );
+        bulkA = after.find((r) => r.rider_id === riderId) ?? null;
+      }
+
+      // --- the signed-forms bucket -------------------------------------------------------------
+      console.log("\nsigned-forms bucket");
+      {
+        const path = `${familyId}/${bulkA?.id}.pdf`;
+        const planted = `${familyId}/policytest-planted.pdf`;
+        const notPdf = `${familyId}/policytest-not-a-pdf.png`;
+        madeObjects.push(path, planted, notPdf);
+        const up = await putPdf(admin, path);
+        check("control: the admin uploads <family>/<submission>.pdf", !up.error, up.error?.message);
+        check("control: the admin reads it back", await readsPdf(admin, path));
+        check("family A reads their own signed copy", await readsPdf(parent, path));
+        check("family B CANNOT read it", !(await readsPdf(parent2, path)));
+        check("staff CANNOT read it", !(await readsPdf(staff, path)));
+        check("anon CANNOT read it", !(await readsPdf(anon, path)));
+        {
+          const { data } = admin.storage.from("signed-forms").getPublicUrl(path);
+          const res = await fetch(data.publicUrl, { redirect: "manual" });
+          check("the public URL serves nothing", !res.ok, `status ${res.status}`);
+        }
+        for (const [label, client] of [["family A", parent], ["staff", staff], ["anon", anon]]) {
+          check(`${label} CANNOT upload a signed copy`, Boolean((await putPdf(client, planted)).error), "the upload was accepted");
+          check(`${label} CANNOT overwrite the signed copy`, Boolean((await putPdf(client, path)).error), "the overwrite was accepted");
+          const { data } = await client.storage.from("signed-forms").remove([path]);
+          check(`${label} CANNOT delete the signed copy`, (data ?? []).length === 0, "a removal was reported");
+        }
+        const size = (await admin.storage.from("signed-forms").download(path)).data?.size ?? null;
+        check("…the object is unchanged", size === PDF.length, `size ${size}, expected ${PDF.length}`);
+        const { data: listed } = await admin.storage.from("signed-forms").list(familyId);
+        check(
+          "…and nothing was planted beside it",
+          !(listed ?? []).some((o) => o.name === "policytest-planted.pdf"),
+          JSON.stringify((listed ?? []).map((o) => o.name)),
+        );
+        const png = await admin.storage
+          .from("signed-forms")
+          .upload(notPdf, new Blob([Uint8Array.from([137, 80, 78, 71])], { type: "image/png" }), { upsert: true, contentType: "image/png" });
+        check("a non-PDF upload by the admin is refused", Boolean(png.error), "the upload was accepted");
+      }
+
+      // --- cross-family write (the audit blocker) -------------------------------------------------
+      console.log("\ncross-family write");
+      {
+        check("control: family A's own pending intake exists (started above)", (await submission(iA.id))?.rider_id === riderId);
+        const countA = async () =>
+          ((await admin.from("form_submissions").select("id").eq("family_id", familyId)).data ?? []).length;
+        const before = await countA();
+        check(
+          "family A CANNOT start a form with family_id = A and rider_id = family B's rider",
+          await refused(
+            parent.from("form_submissions").insert({ template_id: tIntake2.id, family_id: familyId, rider_id: controlRiderId }).select(),
+          ),
+        );
+        check(
+          "family A CANNOT start a per-rider form with no rider",
+          await refused(parent.from("form_submissions").insert({ template_id: tIntake2.id, family_id: familyId }).select()),
+        );
+        check(
+          "family A CANNOT start a per-client form naming a rider",
+          await refused(
+            parent.from("form_submissions").insert({ template_id: tFamily.id, family_id: familyId, rider_id: riderId }).select(),
+          ),
+        );
+        check("…no new row for family A", (await countA()) === before, `${before} → ${await countA()}`);
+
+        // The planted row: what the service role, or an older bug, could leave.
+        const plantedData = {
+          student_name: "Planted Name",
+          pronouns: "planted",
+          riding_level: "Planted level",
+          guardian_name: "Planted Guardian",
+          dob: "2011-01-01",
+          media_release: "no",
+          phone: "555-0666",
+          email: "planted@example.com",
+          address: "666 Planted Road",
+          ec1_name: "Planted Contact",
+          ec1_phone: "555-0667",
+          ec1_relationship: "Nobody",
+          ec2_name: "Planted Contact Two",
+          ec2_phone: "555-0668",
+          ec2_relationship: "Nobody",
+        };
+        const { rows } = await db.query(
+          `insert into public.form_submissions (template_id, family_id, rider_id, status, signed_name, signed_at, data)
+           values ($1, $2, $3, 'complete', 'Planted', now(), $4::jsonb) returning id`,
+          [tIntake.id, familyId, controlRiderId, JSON.stringify(plantedData)],
+        );
+        const plantedId = rows[0].id;
+        const plantedRow = await submission(plantedId);
+        const { data: parentSees } = await parent.from("form_submissions").select("id").eq("id", plantedId);
+        check(
+          "control: the planted COMPLETE intake (family A, family B's rider) exists and family A can read it",
+          plantedRow?.status === "complete" && plantedRow.rider_id === controlRiderId && (parentSees?.length ?? 0) === 1,
+          JSON.stringify(plantedRow),
+        );
+        const beforeB = { rider: await riderRow(controlRiderId), family: await familyRow(controlFamilyId), contacts: await contactsOf(controlRiderId) };
+        const beforeA = { rider: await riderRow(riderId), family: await familyRow(familyId), contacts: await contactsOf(riderId) };
+
+        const asParent = await apply(parent, plantedId);
+        check("apply_intake on it is REFUSED for family A", Boolean(asParent.error), "it ran");
+        const asAdmin = await apply(admin, plantedId);
+        check("apply_intake on it is REFUSED for the admin", Boolean(asAdmin.error), "it ran");
+        const asAdminAccept = await apply(admin, plantedId, ["student_name", "dob", "phone", "ec1"]);
+        check("apply_intake on it is REFUSED for the admin with an accept list", Boolean(asAdminAccept.error), "it ran");
+
+        const afterB = { rider: await riderRow(controlRiderId), family: await familyRow(controlFamilyId), contacts: await contactsOf(controlRiderId) };
+        check("…family B's rider is unchanged (name, dob, pronouns, level, guardian, media release and its date)", same(afterB.rider, beforeB.rider), JSON.stringify(afterB.rider));
+        check("…family B's phone, email and address are unchanged", same(afterB.family, beforeB.family), JSON.stringify(afterB.family));
+        check(
+          "…family B's emergency contacts are unchanged and none was added",
+          same(afterB.contacts, beforeB.contacts) && afterB.contacts.length === 0,
+          JSON.stringify(afterB.contacts),
+        );
+        const afterA = { rider: await riderRow(riderId), family: await familyRow(familyId), contacts: await contactsOf(riderId) };
+        check("…and nothing landed on family A either", same(afterA, beforeA), JSON.stringify(afterA));
+
+        const gone = await admin.from("form_submissions").delete().eq("id", plantedId).select();
+        check("the planted row is deleted", !gone.error && gone.data?.length === 1 && (await submission(plantedId)) === null, gone.error?.message);
+      }
+
+      // --- intake -----------------------------------------------------------------------------------
+      console.log("\nintake");
+      {
+        const D1 = {
+          student_name: "Renamed By Intake",
+          pronouns: "she/her",
+          riding_level: "Walk-trot",
+          guardian_name: "Guardian One",
+          dob: "2012-03-04",
+          media_release: "yes",
+          phone: "555-0111",
+          email: "intake@example.com",
+          address: "1 Intake Lane",
+          ec1_name: "Contact One",
+          ec1_phone: "555-0121",
+          ec1_relationship: "Aunt",
+          ec2_name: "Contact Two",
+          ec2_phone: "555-0122",
+          ec2_relationship: "Neighbour",
+        };
+        const riderName = (await riderRow(riderId))?.name;
+
+        const start = await riderRow(riderId);
+        check(
+          "control: before applying, the rider's intake columns are all null",
+          start?.dob === null &&
+            start.pronouns === null &&
+            start.stated_level === null &&
+            start.guardian_name === null &&
+            start.media_release === null &&
+            start.media_release_at === null &&
+            (await contactsOf(riderId)).length === 0,
+          JSON.stringify(start),
+        );
+
+        // A value already on file, to prove it is not overwritten.
+        await admin.from("families").update({ phone: "555-0199" }).eq("id", familyId);
+        check("control: a different phone is already on file", (await familyRow(familyId))?.phone === "555-0199");
+
+        await parent.from("form_submissions").update({ data: D1 }).eq("id", iA.id);
+        const pending = await apply(admin, iA.id);
+        check("apply_intake on a PENDING intake is refused, for the admin too", Boolean(pending.error), "it ran");
+        check("…and the rider is untouched", same(await riderRow(riderId), start), JSON.stringify(await riderRow(riderId)));
+
+        const signed = await parent.from("form_submissions").update({ status: "complete", signed_name: "A Client" }).eq("id", iA.id).select();
+        const iASigned = await submission(iA.id);
+        check(
+          "control: family A signs the intake with every field filled",
+          !signed.error && iASigned?.status === "complete" && Boolean(iASigned.signed_at) && iASigned.data?.email === D1.email,
+          signed.error?.message ?? JSON.stringify(iASigned),
+        );
+
+        const nonIntake = await apply(admin, bulkA?.id);
+        check("apply_intake on a NON-intake submission is refused, for the admin too", Boolean(nonIntake.error), "it ran");
+
+        const staffTry = await apply(staff, iA.id);
+        check("staff CANNOT apply an intake", Boolean(staffTry.error), "it ran");
+        const anonTry = await apply(anon, iA.id);
+        check("anon CANNOT apply an intake", Boolean(anonTry.error), "it ran");
+        check("…the rider is still untouched", same(await riderRow(riderId), start), JSON.stringify(await riderRow(riderId)));
+
+        const filled = await apply(parent, iA.id);
+        check("family A applies their own signed intake with an empty accept list", !filled.error, filled.error?.message);
+        let rider = await riderRow(riderId);
+        let family = await familyRow(familyId);
+        let contacts = await contactsOf(riderId);
+        check(
+          "…the empty rider fields are filled",
+          rider?.pronouns === "she/her" &&
+            rider.stated_level === "Walk-trot" &&
+            rider.guardian_name === "Guardian One" &&
+            rider.dob === "2012-03-04",
+          JSON.stringify(rider),
+        );
+        check(
+          "…media release is set, dated by the form's signed_at",
+          rider?.media_release === true && sameInstant(rider.media_release_at, iASigned.signed_at),
+          `${rider?.media_release} at ${rider?.media_release_at} vs ${iASigned?.signed_at}`,
+        );
+        check("…the rider's existing NAME is not overwritten", rider?.name === riderName, `name ${rider?.name}`);
+        check(
+          "…the client's empty email and address are filled",
+          family?.email === "intake@example.com" && family.address === "1 Intake Lane",
+          JSON.stringify(family),
+        );
+        check("…the phone already on file is NOT overwritten", family?.phone === "555-0199", `phone ${family?.phone}`);
+        check(
+          "…and both emergency contacts are written",
+          contacts.length === 2 &&
+            contacts[0].name === "Contact One" &&
+            contacts[0].phone === "555-0121" &&
+            contacts[0].relationship === "Aunt" &&
+            contacts[1].name === "Contact Two",
+          JSON.stringify(contacts),
+        );
+
+        const forced = await apply(parent, iA.id, ["phone"]);
+        check("family A CANNOT pass a non-empty accept list", Boolean(forced.error), "it ran");
+        check("…the phone on file is unchanged", (await familyRow(familyId))?.phone === "555-0199");
+
+        // Family B's own signed intake, never applied by family B.
+        const iB = (
+          await parent2
+            .from("form_submissions")
+            .insert({ template_id: tIntake.id, family_id: controlFamilyId, rider_id: controlRiderId })
+            .select()
+            .single()
+        ).data;
+        await parent2.from("form_submissions").update({ data: { ...D1, pronouns: "they/them" } }).eq("id", iB?.id);
+        await parent2.from("form_submissions").update({ status: "complete", signed_name: "B Client" }).eq("id", iB?.id);
+        check("control: family B has a signed intake of their own", (await submission(iB?.id))?.status === "complete");
+        const beforeB = { rider: await riderRow(controlRiderId), family: await familyRow(controlFamilyId), contacts: await contactsOf(controlRiderId) };
+        const cross = await apply(parent, iB?.id);
+        check("family A CANNOT apply family B's intake", Boolean(cross.error), "it ran");
+        const afterB = { rider: await riderRow(controlRiderId), family: await familyRow(controlFamilyId), contacts: await contactsOf(controlRiderId) };
+        check("…family B's records are unchanged", same(afterB, beforeB), JSON.stringify(afterB));
+
+        // The admin accepts two differences; everything else stays.
+        const D2 = {
+          student_name: "Second Name",
+          pronouns: "he/him",
+          riding_level: "Canter",
+          guardian_name: "Guardian Two",
+          dob: "2013-05-06",
+          media_release: "yes",
+          phone: "555-0222",
+          email: "second@example.com",
+          address: "2 Second Street",
+          ec1_name: "New Contact One",
+          ec1_phone: "555-0231",
+          ec1_relationship: "Uncle",
+          ec2_name: "New Contact Two",
+          ec2_phone: "555-0232",
+          ec2_relationship: "Friend",
+        };
+        await admin.from("form_submissions").update({ data: D2 }).eq("id", iA.id);
+        const beforeAccept = await riderRow(riderId);
+        const accepted = await apply(admin, iA.id, ["phone", "ec1"]);
+        check("control: the admin applies with accept = ['phone', 'ec1']", !accepted.error, accepted.error?.message);
+        rider = await riderRow(riderId);
+        family = await familyRow(familyId);
+        contacts = await contactsOf(riderId);
+        check(
+          "…those two are replaced",
+          family?.phone === "555-0222" && contacts[0]?.name === "New Contact One" && contacts[0].phone === "555-0231" && contacts[0].relationship === "Uncle",
+          JSON.stringify([family, contacts[0]]),
+        );
+        check(
+          "…and every other value on file is untouched (rider, email, address, second contact)",
+          same(rider, beforeAccept) &&
+            family.email === "intake@example.com" &&
+            family.address === "1 Intake Lane" &&
+            contacts[1]?.name === "Contact Two" &&
+            contacts[1].phone === "555-0122",
+          JSON.stringify([rider, family, contacts[1]]),
+        );
+
+        // Media release follows the most recently SIGNED answer.
+        const iA2 = (
+          await parent
+            .from("form_submissions")
+            .insert({ template_id: tIntake2.id, family_id: familyId, rider_id: riderId })
+            .select()
+            .single()
+        ).data;
+        await parent.from("form_submissions").update({ data: { media_release: "no", dob: "2020-13-45" } }).eq("id", iA2?.id);
+        await parent.from("form_submissions").update({ status: "complete", signed_name: "A Client" }).eq("id", iA2?.id);
+        const iA2Signed = await submission(iA2?.id);
+        check(
+          "control: a later intake is signed with media release 'no'",
+          iA2Signed?.status === "complete" && new Date(iA2Signed.signed_at) > new Date(iASigned.signed_at),
+          JSON.stringify(iA2Signed),
+        );
+        const later = await apply(parent, iA2.id);
+        rider = await riderRow(riderId);
+        check(
+          "the later signed 'no' replaces the earlier 'yes' with no accept list",
+          !later.error && rider?.media_release === false,
+          later.error?.message ?? `media_release ${rider?.media_release}`,
+        );
+        check(
+          "…and media_release_at becomes that form's signed_at",
+          sameInstant(rider?.media_release_at, iA2Signed.signed_at),
+          `${rider?.media_release_at} vs ${iA2Signed.signed_at}`,
+        );
+        const again = await apply(admin, iA.id);
+        const afterAgain = await riderRow(riderId);
+        check("control: the admin re-applies the OLDER 'yes' intake without error", !again.error, again.error?.message);
+        check(
+          "…media release stays 'no' and its date does not move",
+          afterAgain?.media_release === false && sameInstant(afterAgain.media_release_at, iA2Signed.signed_at),
+          JSON.stringify(afterAgain),
+        );
+
+        // A malformed date of birth: taken by the admin, so it WOULD replace
+        // the date on file if it were parsed.
+        const malformed = await apply(admin, iA2.id, ["dob"]);
+        check("a malformed dob is not an error", !malformed.error, malformed.error?.message);
+        check("…and the dob on file is unchanged", (await riderRow(riderId))?.dob === "2012-03-04", `dob ${(await riderRow(riderId))?.dob}`);
+
+        // The new columns have no client write path of their own.
+        const { data: seesRider } = await parent.from("riders").select("id").eq("id", riderId);
+        check("control: family A can read their rider", (seesRider?.length ?? 0) === 1);
+        const riderBefore = await riderRow(riderId);
+        for (const [column, value] of [["media_release", true], ["pronouns", "x"], ["stated_level", "x"], ["guardian_name", "x"]]) {
+          check(
+            `family A CANNOT update riders.${column} directly`,
+            await refused(parent.from("riders").update({ [column]: value }).eq("id", riderId).select()),
+          );
+        }
+        check("…the rider is unchanged", same(await riderRow(riderId), riderBefore), JSON.stringify(await riderRow(riderId)));
+        const { data: seesFamily } = await parent.from("families").select("id").eq("id", familyId);
+        check("control: family A can read their client record", (seesFamily?.length ?? 0) === 1);
+        const familyBefore = await familyRow(familyId);
+        for (const column of ["phone", "email", "address"]) {
+          check(
+            `family A CANNOT update families.${column} directly`,
+            await refused(parent.from("families").update({ [column]: "x" }).eq("id", familyId).select()),
+          );
+        }
+        check("…the client record is unchanged", same(await familyRow(familyId), familyBefore), JSON.stringify(await familyRow(familyId)));
+      }
+
+      // --- the handbook --------------------------------------------------------------------------------
+      console.log("\nhandbook_sections");
+      {
+        const SLUGS = ["lessons-and-pricing", "cancellations-and-makeups", "barn-rules", "what-to-wear", "shows"];
+        const { rows: sections } = await db.query(
+          "select id, slug, title, position, body_md, updated_at, updated_by from public.handbook_sections order by position",
+        );
+        check(
+          "control: the five sections exist, in order",
+          same(sections.map((s) => s.slug), SLUGS),
+          JSON.stringify(sections.map((s) => s.slug)),
+        );
+        check(
+          "…and a section nobody has edited has an EMPTY body — the migration seeded no wording",
+          sections.filter((s) => s.updated_at === null).every((s) => s.body_md === ""),
+          "a never-edited section has a body",
+        );
+        for (const [label, client] of [["the admin", admin], ["staff", staff], ["a client", parent]]) {
+          const { ids } = await visibleIds(client, "handbook_sections");
+          check(`${label} reads all five sections`, ids.length === 5, `saw ${ids.length}`);
+        }
+        check("anon reads none", (await visibleIds(anon, "handbook_sections")).ids.length === 0);
+
+        const target = sections[0];
+        original.handbook = target;
+        const read = async () =>
+          (await admin.from("handbook_sections").select("slug, title, position, body_md, updated_at, updated_by").eq("id", target.id).maybeSingle()).data;
+        const BODY = "[policytest] body";
+        const edited = await admin.from("handbook_sections").update({ body_md: BODY }).eq("id", target.id).select();
+        let now = await read();
+        check(
+          "control: the admin updates a body",
+          !edited.error && now?.body_md === BODY,
+          edited.error?.message ?? JSON.stringify(now),
+        );
+        check(
+          "…updated_by is the admin's profile and updated_at is set, by the database",
+          now?.updated_by === adminProfile && Boolean(now.updated_at),
+          JSON.stringify(now),
+        );
+        for (const [column, value] of [["slug", "policytest-slug"], ["title", "Policy Test"], ["position", 99]]) {
+          check(
+            `the admin CANNOT change a section's ${column}`,
+            await refused(admin.from("handbook_sections").update({ [column]: value }).eq("id", target.id).select()),
+          );
+        }
+        now = await read();
+        check(
+          "…slug, title and position are unchanged",
+          now?.slug === target.slug && now.title === target.title && now.position === target.position,
+          JSON.stringify(now),
+        );
+        check(
+          "the admin CANNOT insert a section",
+          await refused(admin.from("handbook_sections").insert({ slug: "policytest", title: "Policy Test", position: 6 }).select()),
+        );
+        check(
+          "the admin CANNOT delete a section",
+          await refused(admin.from("handbook_sections").delete().eq("id", target.id).select()),
+        );
+        check("…there are still five", (await visibleIds(admin, "handbook_sections")).ids.length === 5);
+        for (const [label, client] of [["staff", staff], ["a client", parent]]) {
+          check(
+            `${label} CANNOT update a body`,
+            await refused(client.from("handbook_sections").update({ body_md: "defaced" }).eq("id", target.id).select()),
+          );
+        }
+        check("…the body is unchanged", (await read())?.body_md === BODY, (await read())?.body_md);
+      }
+
+      // --- the reminder ----------------------------------------------------------------------------------
+      console.log("\nreminder");
+      {
+        const reminders = async () =>
+          (await db.query(
+            "select profile_id from public.notifications where type = 'paperwork_reminder' and body like '[policytest]%'",
+          )).rows;
+        const row = (profileId) => ({
+          profile_id: profileId,
+          type: "paperwork_reminder",
+          title: "Paperwork to finish",
+          body: "[policytest] the waiver still needs signing.",
+          link_path: `/more/paperwork/${riderId}`,
+        });
+        const sent = await admin.from("notifications").insert(row(users.parent.profileId));
+        check("control: the admin inserts a paperwork reminder for family A's login", !sent.error, sent.error?.message);
+        const mine = await parent.from("notifications").select("id").eq("type", "paperwork_reminder").like("body", "[policytest]%");
+        check("family A reads it", (mine.data?.length ?? 0) === 1, `saw ${mine.data?.length}`);
+        const theirs = await parent2.from("notifications").select("id").eq("type", "paperwork_reminder").like("body", "[policytest]%");
+        check("family B does not", (theirs.data?.length ?? 0) === 0, `saw ${theirs.data?.length}`);
+        for (const [label, client] of [["staff", staff], ["a client", parent]]) {
+          for (const [whom, profileId] of [["family B", users.parent2.profileId], ["themselves", label === "staff" ? users.staff.profileId : users.parent.profileId]]) {
+            const { error } = await client.from("notifications").insert(row(profileId));
+            check(`${label} CANNOT insert a reminder for ${whom}`, Boolean(error), "the insert was accepted");
+          }
+        }
+        const after = await reminders();
+        check(
+          "…there is still exactly the one reminder, for family A",
+          after.length === 1 && after[0].profile_id === users.parent.profileId,
+          JSON.stringify(after),
+        );
+      }
+    } finally {
+      // Everything back as it was found, whatever happened above.
+      for (const id of madeInstances) await admin.from("lesson_instances").delete().eq("id", id);
+      if (madeObjects.length) await admin.storage.from("signed-forms").remove(madeObjects);
+      await cleanUp();
+      for (const r of original.riders) {
+        await db.query(
+          "update public.riders set name = $2, dob = $3::date, pronouns = $4, stated_level = $5, guardian_name = $6, media_release = $7, media_release_at = $8 where id = $1",
+          [r.id, r.name, r.dob, r.pronouns, r.stated_level, r.guardian_name, r.media_release, r.media_release_at],
+        );
+      }
+      for (const f of original.families) {
+        await db.query("update public.families set phone = $2, email = $3, address = $4 where id = $1", [f.id, f.phone, f.email, f.address]);
+      }
+      if (original.handbook) {
+        const h = original.handbook;
+        await db.query("update public.handbook_sections set body_md = $2, updated_at = $3, updated_by = $4 where id = $1", [
+          h.id,
+          h.body_md,
+          h.updated_at,
+          h.updated_by,
+        ]);
+      }
+      if (original.otherWaivers.length) {
+        await db.query("update public.form_templates set active = true where id = any($1)", [original.otherWaivers]);
+      }
+
+      const { rows: left } = await db.query(
+        `select
+           (select count(*)::int from public.form_templates where name like '[policytest]%') as templates,
+           (select count(*)::int from public.emergency_contacts where rider_id = any($1)) as contacts,
+           (select count(*)::int from public.notifications where type = 'paperwork_reminder' and body like '[policytest]%') as reminders,
+           (select count(*)::int from public.barn_settings where require_waiver_to_book) as switched_on,
+           (select count(*)::int from public.handbook_sections where body_md like '[policytest]%') as bodies,
+           (select count(*)::int from public.lesson_instances where id = any($2)) as lessons`,
+        [[riderId, controlRiderId], madeInstances],
+      );
+      const { data: objects } = await admin.storage.from("signed-forms").list(familyId);
+      await db.end();
+      check(
+        "this section's rows are cleaned up, the switch is off and the handbook is restored",
+        Object.values(left[0]).every((n) => n === 0) && !(objects ?? []).some((o) => o.name.startsWith("policytest") || madeObjects.includes(`${familyId}/${o.name}`)),
+        JSON.stringify({ ...left[0], objects: (objects ?? []).map((o) => o.name) }),
+      );
+    }
+  }
+
   // ---------------------------------------------------------------------------
   console.log(`\n\n${passed} passed, ${failures.length} failed${skipped ? `, ${skipped} section(s) skipped` : ""}`);
   if (failures.length > 0) {
