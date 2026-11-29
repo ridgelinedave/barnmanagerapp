@@ -96,6 +96,15 @@ const EXPECTED_TABLES = [
   "learning_module_categories",
   "learning_enrolments",
   "learning_progress",
+  // 0029, 0031, 0032 — access tags, invite tags, academy grants.
+  "tags",
+  "profile_tags",
+  "invite_tags",
+  "academy_grants",
+  // 0033 — new student paperwork.
+  "emergency_contacts",
+  "handbook_sections",
+  "barn_settings",
 ];
 
 /**
