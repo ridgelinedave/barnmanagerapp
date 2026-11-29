@@ -404,7 +404,12 @@ async function loadPackets(riderFilter?: string): Promise<RiderPacket[]> {
   const supabase = await createClient();
   const { data: templateRows } = await supabase.from("form_templates").select("*").eq("new_student_packet", true);
   const templates = (templateRows ?? []) as FormTemplate[];
-  if (templates.length === 0) return [];
+  // NO early return when there are no packet templates yet. They are created
+  // by the first issue or bulk mark (ensurePacket), and both of those are
+  // started from the rider list this returns: an empty list on a fresh
+  // database left the owner's screen with nobody to issue to and no bulk
+  // mark, so the packet could never be created. With no templates every step
+  // is simply "not issued".
 
   let riderQuery = supabase.from("riders").select("*").eq("active", true).order("name");
   if (riderFilter) riderQuery = riderQuery.eq("id", riderFilter);
@@ -412,7 +417,9 @@ async function loadPackets(riderFilter?: string): Promise<RiderPacket[]> {
   const [{ data: riders }, { data: families }, { data: submissions }, { data: contacts }] = await Promise.all([
     riderQuery,
     supabase.from("families").select("*"),
-    supabase.from("form_submissions").select("*").in("template_id", templates.map((t) => t.id)),
+    templates.length > 0
+      ? supabase.from("form_submissions").select("*").in("template_id", templates.map((t) => t.id))
+      : Promise.resolve({ data: [] as FormSubmission[] }),
     supabase.from("emergency_contacts").select("*"),
   ]);
   const riderRows = (riders ?? []) as Rider[];
