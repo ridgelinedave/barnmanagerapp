@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useId, useState } from "react";
+import { useActionState, useEffect, useId, useRef, useState, useTransition } from "react";
 import {
   createInvite,
   regenerateInvite,
@@ -24,7 +24,6 @@ import { barn } from "@/config/barn";
 import {
   PERMISSION_FLAGS,
   PERMISSION_FLAG_LABELS,
-  ROLES,
   type Family,
   type Role,
 } from "@/lib/types";
@@ -42,13 +41,57 @@ const ROLE_LABELS: Record<Role, string> = { admin: "Admin", staff: "Staff", pare
  * grey them out for the other roles — it does not render them, because a
  * disabled checkbox still reads as "a thing you could have".
  */
-export function InviteForm({ families, tags = [] }: { families: Family[]; tags?: { id: string; name: string }[] }) {
+/** "Boarder" is a form choice, not a role: a client login whose family owns horses. */
+type InviteKind = Role | "boarder";
+const KIND_OPTIONS: [InviteKind, string][] = [
+  ["parent", "Client"],
+  ["boarder", "Boarder"],
+  ["staff", "Staff"],
+  ["admin", "Admin"],
+];
+
+export function InviteForm({
+  families,
+  tags = [],
+  horses = [],
+}: {
+  families: Family[];
+  tags?: { id: string; name: string }[];
+  horses?: { id: string; name: string; owner_family_id: string | null }[];
+}) {
   const [state, formAction, pending] = useActionState(createInvite, EMPTY);
-  const [role, setRole] = useState<Role>("parent");
+  const [role, setRole] = useState<InviteKind>("parent");
+  const [familyChoice, setFamilyChoice] = useState("");
   const id = useId();
+  const familyName = new Map(families.map((f) => [f.id, f.name]));
+
+  // Submitted inside a transition rather than as <form action>: React 19 resets
+  // a form after every action, so a refused invite (no horse ticked, say) would
+  // wipe the name and everything else typed. It is reset here on success only.
+  const formRef = useRef<HTMLFormElement>(null);
+  const [, startTransition] = useTransition();
+  const [seenState, setSeenState] = useState(state);
+  if (state !== seenState) {
+    setSeenState(state);
+    if (state.message) {
+      setRole("parent");
+      setFamilyChoice("");
+    }
+  }
+  useEffect(() => {
+    if (state.message) formRef.current?.reset();
+  }, [state]);
 
   return (
-    <form action={formAction} className="flex flex-col gap-3">
+    <form
+      ref={formRef}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        startTransition(() => formAction(data));
+      }}
+      className="flex flex-col gap-3"
+    >
       <Field label="Name" htmlFor={`${id}-name`}>
         <Input id={`${id}-name`} name="full_name" required autoComplete="off" />
       </Field>
@@ -58,15 +101,64 @@ export function InviteForm({ families, tags = [] }: { families: Family[]; tags?:
           id={`${id}-role`}
           name="role"
           value={role}
-          onChange={(event) => setRole(event.target.value as Role)}
+          onChange={(event) => setRole(event.target.value as InviteKind)}
         >
-          {ROLES.map((value) => (
+          {KIND_OPTIONS.map(([value, label]) => (
             <option key={value} value={value}>
-              {ROLE_LABELS[value]}
+              {label}
             </option>
           ))}
         </Select>
       </Field>
+
+      {role === "boarder" && (
+        <>
+          <Field label="Family" htmlFor={`${id}-bfamily`}>
+            <Select
+              id={`${id}-bfamily`}
+              name="family_id"
+              required
+              value={familyChoice}
+              onChange={(event) => setFamilyChoice(event.target.value)}
+            >
+              <option value="" disabled>
+                Pick a family
+              </option>
+              <option value="new">New family…</option>
+              {families.map((family) => (
+                <option key={family.id} value={family.id}>
+                  {family.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          {familyChoice === "new" && (
+            <Field label="New family name" htmlFor={`${id}-newfamily`}>
+              <Input id={`${id}-newfamily`} name="new_family_name" required autoComplete="off" />
+            </Field>
+          )}
+          <fieldset className="flex flex-col gap-2">
+            <legend className="pb-1 text-label font-medium text-ink">Horses they own</legend>
+            {horses.length === 0 ? (
+              <p className="text-caption text-muted">No horses yet.</p>
+            ) : (
+              horses.map((horse) => (
+                <CheckRow
+                  key={horse.id}
+                  name="horse_id"
+                  value={horse.id}
+                  label={
+                    horse.owner_family_id && horse.owner_family_id !== familyChoice
+                      ? `${horse.name} (owned by ${familyName.get(horse.owner_family_id) ?? "another client"})`
+                      : horse.name
+                  }
+                />
+              ))
+            )}
+            <p className="text-caption text-muted">They become the family&apos;s when the invite is accepted.</p>
+          </fieldset>
+        </>
+      )}
 
       {role === "parent" && (
         <Field
@@ -222,10 +314,13 @@ export function InviteRow({
   invite,
   familyName,
   barnName,
+  horseNames = [],
 }: {
   invite: Invite;
   familyName: string | null;
   barnName: string;
+  /** Horses a boarder's invite carries (0034); any at all makes it a boarder's. */
+  horseNames?: string[];
 }) {
   const { url, copied, copy } = useInviteCopy(invite, barnName);
   const status = inviteStatus(invite);
@@ -247,8 +342,9 @@ export function InviteRow({
       </div>
 
       <ChipRow>
-        <Chip label="Role" value={ROLE_LABELS[invite.role]} />
+        <Chip label="Role" value={horseNames.length ? "Boarder" : ROLE_LABELS[invite.role]} />
         {familyName && <Chip label="Family" value={familyName} />}
+        {horseNames.length > 0 && <Chip label={horseNames.length === 1 ? "Horse" : "Horses"} value={horseNames.join(", ")} />}
         {PERMISSION_FLAGS.filter((flag) => invite[flag]).map((flag) => (
           <Chip key={flag} value={PERMISSION_FLAG_LABELS[flag]} icon="check" tone="forest" />
         ))}

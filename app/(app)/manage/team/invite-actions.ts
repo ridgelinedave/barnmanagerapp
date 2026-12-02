@@ -80,11 +80,27 @@ export async function createInvite(
   if (!featureEnabled("invites")) return FAIL(OFF);
   if (!(await requireAdmin())) return FAIL(DENIED);
 
-  const role = text(formData, "role");
+  // "boarder" exists only in this form. It is a client login (role `parent`)
+  // whose family is set now and whose horses become that family's on accept.
+  // Boarder is DERIVED in the database, never stored (CLAUDE.md).
+  const kind = text(formData, "role");
+  const boarder = kind === "boarder";
+  const role = boarder ? "parent" : kind;
   const fullName = text(formData, "full_name");
 
   if (!isRole(role)) return FAIL("Pick a role.");
   if (!fullName) return FAIL("Give the person a name — it is what they will see on the invite.");
+
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const horseIds = boarder ? [...new Set(formData.getAll("horse_id").map(String).filter((v) => UUID.test(v)))] : [];
+  const familyChoice = text(formData, "family_id");
+  const newFamilyName = text(formData, "new_family_name");
+  if (boarder) {
+    if (!familyChoice) return FAIL("Pick the boarder's family, or make a new one.");
+    if (familyChoice === "new" && !newFamilyName) return FAIL("Name the new family.");
+    if (familyChoice !== "new" && !UUID.test(familyChoice)) return FAIL("Pick the boarder's family, or make a new one.");
+    if (horseIds.length === 0) return FAIL("Pick the horse or horses they own.");
+  }
 
   // Flags are normalised, not trusted: admin holds everything implicitly and a
   // parent holds nothing, so anything ticked for those roles is dropped rather
@@ -94,12 +110,31 @@ export async function createInvite(
   ) as Record<(typeof PERMISSION_FLAGS)[number], boolean>;
 
   const supabase = await createClient();
+
+  // A boarder's new family is made now, on the admin's own session (the
+  // admin-only families INSERT policy). It is removed again if the invite
+  // then fails, so a failed attempt leaves nothing behind.
+  let familyId: string | null = role === "parent" ? optional(formData, "family_id") : null;
+  let madeFamily: string | null = null;
+  if (boarder && familyChoice === "new") {
+    const { data: family, error: familyError } = await supabase
+      .from("families")
+      .insert({ name: newFamilyName })
+      .select("id")
+      .single();
+    if (familyError || !family) return FAIL(readable(familyError?.message ?? "The family was not saved."));
+    familyId = madeFamily = family.id as string;
+  }
+  const undoFamily = async () => {
+    if (madeFamily) await supabase.from("families").delete().eq("id", madeFamily);
+  };
+
   const { data: created, error } = await supabase
     .from("invites")
     .insert({
       role: role as Role,
       // Staff and admin never belong to a family; the CHECK would refuse it.
-      family_id: role === "parent" ? optional(formData, "family_id") : null,
+      family_id: familyId,
       full_name: fullName,
       email: optional(formData, "email"),
       phone: optional(formData, "phone"),
@@ -109,7 +144,25 @@ export async function createInvite(
     .select("id")
     .single();
 
-  if (error || !created) return FAIL(readable(error?.message ?? "The invite was not saved."));
+  if (error || !created) {
+    await undoFamily();
+    return FAIL(readable(error?.message ?? "The invite was not saved."));
+  }
+
+  // The horses this boarder will own (migration 0034). Their owner is NOT
+  // changed here: the claim sets it when the person accepts, so a revoked or
+  // expired invite leaves every horse as it was.
+  if (horseIds.length) {
+    const { error: horseError } = await supabase
+      .from("invite_horses")
+      .insert(horseIds.map((horse_id) => ({ invite_id: created.id, horse_id })));
+    if (horseError) {
+      await supabase.from("invites").delete().eq("id", created.id);
+      await undoFamily();
+      revalidate();
+      return FAIL("The invite wasn't saved: its horses couldn't be attached. Try again.");
+    }
+  }
 
   // Tags the person gets the moment they accept (migration 0031). Copied onto
   // their profile by the claim, from this table only.
