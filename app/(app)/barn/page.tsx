@@ -7,6 +7,8 @@ import { featureEnabled } from "@/config/barn";
 import { BARN_GROUPS, roleCanAccess, visibleEntries, type DestinationGroup } from "@/lib/nav";
 import { DueSoon, FeedNow, OpenMaintenance, YourSupplies } from "@/components/barn/DaySummary";
 import type { Role } from "@/lib/types";
+import { viewerOwnsHorse } from "@/lib/horses";
+import type { NavViewer } from "@/lib/nav";
 
 export const metadata = { title: "Barn" };
 
@@ -25,8 +27,8 @@ export const metadata = { title: "Barn" };
  * desktop sidebar is derived from the same list.
  */
 
-function Group({ group, role }: { group: DestinationGroup; role: Role }) {
-  const live = visibleEntries(group, role, featureEnabled);
+function Group({ group, role, viewer }: { group: DestinationGroup; role: Role; viewer: NavViewer }) {
+  const live = visibleEntries(group, role, featureEnabled, viewer);
   if (live.length === 0) return null;
   return (
     <BarnGroup title={group.title} storageKey={`barn-group:${role}:${group.title}`}>
@@ -49,7 +51,8 @@ export default async function BarnPage() {
   const showCare = barnSide && featureEnabled("care");
   const showMaintenance = barnSide && roleCanAccess(role, "/barn/maintenance");
 
-  const anything = BARN_GROUPS.some((group) => visibleEntries(group, role, featureEnabled).length > 0);
+  const viewer = { ownsHorse: await viewerOwnsHorse(role) };
+  const anything = BARN_GROUPS.some((group) => visibleEntries(group, role, featureEnabled, viewer).length > 0);
 
   return (
     <TabPage density="normal" title="Barn" layout="wide">
@@ -65,7 +68,7 @@ export default async function BarnPage() {
       {anything ? (
         <div className="flex flex-col gap-4 lg:hidden">
           {BARN_GROUPS.map((group) => (
-            <Group key={group.title} group={group} role={role} />
+            <Group key={group.title} group={group} role={role} viewer={viewer} />
           ))}
         </div>
       ) : (

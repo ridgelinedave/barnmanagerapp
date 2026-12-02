@@ -9,7 +9,8 @@ import { featureEnabled } from "@/config/barn";
 export const metadata = { title: "Barn handbook" };
 
 /**
- * The barn handbook (flag `studentPaperwork`, migration 0033).
+ * The barn handbook (flag `studentPaperwork`, migration 0033; the admin may
+ * already write it in prep mode, `studentPaperworkPrep`).
  *
  * Five fixed sections; the wording is the barn's and is typed here by the
  * admin — the app ships no policy text of its own. Everyone signed in reads
@@ -27,9 +28,12 @@ export const metadata = { title: "Barn handbook" };
  */
 export default async function HandbookPage() {
   const role = await currentRole();
-  if (!featureEnabled("studentPaperwork")) notFound();
+  // Prep mode opens it to the ADMIN only, so Belle can write the wording
+  // before the feature is on and anyone is asked to agree to it.
+  const open = role === "admin" ? featureEnabled("studentPaperworkPrep") : featureEnabled("studentPaperwork");
+  if (!open) notFound();
 
-  const sections = await listHandbook();
+  const sections = await listHandbook(role);
 
   return (
     <TabPage title="Barn handbook" back="/more" density="airy">

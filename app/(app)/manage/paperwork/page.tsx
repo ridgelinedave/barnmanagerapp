@@ -148,17 +148,26 @@ export default async function PaperworkPage({ searchParams }: { searchParams: Pr
           })}
         </RiderPanel>
 
-        <IssueToStudentForm
-          students={notIssued.map((p) => ({
-            familyId: p.rider.family_id,
-            label: p.family ? `${p.rider.name} · ${p.family.name}` : p.rider.name,
-          }))}
-        />
+        <section className="flex flex-col gap-3 rounded-card border border-rule bg-surface p-4 lg:max-w-xl">
+          <h2 className="font-display text-heading text-ink">New students</h2>
+          <IssueToStudentForm
+            students={notIssued.map((p) => ({
+              familyId: p.rider.family_id,
+              label: p.family ? `${p.rider.name} · ${p.family.name}` : p.rider.name,
+            }))}
+          />
+        </section>
 
-        <BulkMarkSignedForm
-          today={today}
-          riders={unsigned.map((p) => ({ id: p.rider.id, label: p.family ? `${p.rider.name} · ${p.family.name}` : p.rider.name }))}
-        />
+        {/* Nobody left without a waiver: no section, rather than a heading over nothing. */}
+        {unsigned.length > 0 && (
+          <section className="flex flex-col gap-3 rounded-card border border-rule bg-surface p-4 lg:max-w-xl">
+            <h2 className="font-display text-heading text-ink">Existing students</h2>
+            <BulkMarkSignedForm
+              today={today}
+              riders={unsigned.map((p) => ({ id: p.rider.id, label: p.family ? `${p.rider.name} · ${p.family.name}` : p.rider.name }))}
+            />
+          </section>
+        )}
 
         <section className="flex flex-col gap-3 rounded-card border border-rule bg-surface p-4 lg:max-w-xl">
           <h2 className="font-display text-heading text-ink">Booking</h2>

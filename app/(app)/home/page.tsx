@@ -8,6 +8,7 @@ import {
   HomeBand,
   HomeColumns,
   HomeMain,
+  HorsesPanel,
   MaintenancePanel,
   NewsPanel,
   NextLessonPanel,
@@ -22,6 +23,7 @@ import { getViewer } from "@/lib/session";
 import { listAnnouncements } from "@/lib/announcements";
 import { announcementImageUrls, horsePhotoUrls } from "@/lib/media";
 import { listOffers, listUpcomingInstances, listVisibleRiders } from "@/lib/lessons";
+import { viewerOwnsHorse } from "@/lib/horses";
 import {
   homeDateLine,
   homeGreeting,
@@ -33,7 +35,8 @@ import {
 } from "@/lib/home";
 import { loadCalendarForRange } from "@/lib/calendar";
 import { addBarnDays, barnToday, formatBarnDayLabel, formatTime } from "@/lib/dates";
-import { BOARD_MEAL_LABELS, barnClockHHMM, currentMeal } from "@/lib/feed-board";
+import { BOARD_MEAL_LABELS, barnClockHHMM, currentMeal, type BoardRow } from "@/lib/feed-board";
+import type { Meal } from "@/lib/types";
 import { barn, featureEnabled } from "@/config/barn";
 import { CARE_TYPE_LABELS, type LessonInstance } from "@/lib/types";
 
@@ -43,6 +46,15 @@ export const metadata = { title: "Home" };
 function emptyFeed(now: Date): FeedNowData {
   const meal = currentMeal(barnClockHHMM(now, barn.timezone), barn.feedMealCutoffs);
   return { meal, rows: [], toFeed: [], horses: [] };
+}
+
+/** "AM: 2 qt grain · PM: hay": every meal with something in it, in order. */
+const MEALS: Meal[] = ["am", "lunch", "pm"];
+function feedToday(row: BoardRow): string {
+  const meals = MEALS.filter((m) => row.meals[m].length > 0).map(
+    (m) => `${BOARD_MEAL_LABELS[m]}: ${row.meals[m].join(", ")}`,
+  );
+  return meals.length ? meals.join(" · ") : "No feed plan";
 }
 
 /** Rows a Home panel shows before it hands over to the full screen. */
@@ -66,8 +78,11 @@ const MAINTENANCE_ROWS = 5;
  * clock sits directly under the tiles — the same TimeClock as My timesheet
  * and /clock.
  *
- * CLIENTS: an offered seat first (time-sensitive), their next lesson, then
- * barn news.
+ * CLIENTS: an offered seat first (time-sensitive), then their horses when the
+ * family owns any (photo, today's feed, care due), their next lesson, then
+ * barn news. A client with no riders (a boarder) sees no lesson tile and no
+ * lesson panel at all: "No lessons booked" is not news to someone who never
+ * books one.
  *
  * A tile or a panel shows only for a role whose gate admits the screen it
  * summarises, and only while that feature's flag is on. The facts come from
@@ -306,15 +321,23 @@ export default async function HomePage() {
   // --- a client -----------------------------------------------------------------
   // An offered seat is time-sensitive and someone else may be about to take it,
   // so it sits above everything else. RLS scopes offers to this family's riders.
-  const [offers, instances, riders, announcements] = await Promise.all([
+  const ownsHorse = featureEnabled("horses") && (await quiet("owns horse", viewerOwnsHorse(role), true));
+  const [offers, instances, riders, announcements, feed, due] = await Promise.all([
     lessonsOn ? read("offers", () => listOffers({ outstandingOnly: true, recentlyAnsweredMinutes: 10 }), []) : [],
     lessonsOn ? read("lessons", () => listUpcomingInstances(today, addBarnDays(today, 28)), []) : [],
     lessonsOn ? read("riders", () => listVisibleRiders(), []) : [],
     news ? read("news", () => listAnnouncements(10), []) : null,
+    // RLS returns a client only their own family's horses, feed and care.
+    ownsHorse ? read("horses", () => loadFeedNow(), emptyFeed(now)) : null,
+    ownsHorse && featureEnabled("care") ? read("care", () => loadDueThisWeek(), { today, items: [], overdue: 0 }) : null,
   ]);
-  const images = announcements
-    ? await quiet("news images", announcementImageUrls(announcements), new Map<string, string>())
-    : undefined;
+  const [images, horsePhotos] = await Promise.all([
+    announcements ? quiet("news images", announcementImageUrls(announcements), new Map<string, string>()) : undefined,
+    feed ? quiet("horse photos", horsePhotoUrls(feed.horses), new Map<string, string>()) : new Map<string, string>(),
+  ]);
+  // A family with no riders books no lessons: no tile, no lesson panel. A
+  // failed riders read keeps them, so the panel can say it could not load.
+  const hasRiders = lessonsOn && (riders.length > 0 || failed.has("riders"));
   const riderNames = new Map(riders.map((r) => [r.id, r.name]));
   const instanceById = new Map(instances.map((i) => [i.id, i]));
   const offerCards = offers.map((offer) => {
@@ -330,7 +353,26 @@ export default async function HomePage() {
     detail: `${formatBarnDayLabel(next.date)} · ${next.type === "group" ? "Group" : "Private"} · ${next.duration_min} min`,
   };
   const tiles: HomeTile[] =
-    lessonsOn && roleCanAccess(role, "/schedule") ? [lessonsTile(instances, today, failed.has("lessons"))] : [];
+    hasRiders && roleCanAccess(role, "/schedule") ? [lessonsTile(instances, today, failed.has("lessons"))] : [];
+
+  // One row per horse the family owns: today's feed, then the next care due.
+  const yourHorses =
+    feed &&
+    feed.rows.map((row) => {
+      const care = (due?.items ?? []).find(({ horse }) => horse.id === row.horseId);
+      const overdue = Boolean(care && (care.event.due_next ?? "") < today);
+      return {
+        id: row.horseId,
+        href: `/more/horses/${row.horseId}`,
+        name: row.barnName ?? row.name,
+        photoUrl: horsePhotos.get(row.horseId) ?? null,
+        feed: feedToday(row),
+        care: care
+          ? `${CARE_TYPE_LABELS[care.event.type]} · ${overdue ? "overdue since" : "due"} ${formatBarnDayLabel(care.event.due_next!)}`
+          : null,
+        overdue,
+      };
+    });
 
   return (
     <>
@@ -353,9 +395,17 @@ export default async function HomePage() {
                     riderName={riderNames.get(offer.rider_id) ?? "Your rider"}
                   />
                 )),
+                yourHorses && (
+                  <HorsesPanel
+                    key="horses"
+                    failed={failed.has("horses")}
+                    horses={yourHorses}
+                    allHref="/more/horses"
+                  />
+                ),
                 // An offered seat is time-sensitive: if that read failed, say so
                 // here rather than show a Home with no offer on it.
-                lessonsOn && (
+                hasRiders && (
                   <NextLessonPanel
                     key="next"
                     failed={failed.has("lessons") || failed.has("offers")}

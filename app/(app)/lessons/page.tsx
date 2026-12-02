@@ -16,7 +16,7 @@ export const metadata = { title: "Lessons" };
  *   admin   Students, here
  *   parent  their own lessons (with any makeup offers on top), here
  *   staff   no view of their own at /lessons, so straight to the first
- *           segment they do have
+ *           segment they do have: Today (/lessons/today)
  *
  * The segments live in lib/nav.ts (LESSONS_GROUP), because the desktop
  * sidebar is derived from the same list.

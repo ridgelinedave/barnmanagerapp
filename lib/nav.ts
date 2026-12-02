@@ -139,7 +139,17 @@ export type Destination = {
    * product word used when no label is supplied. Resolved by `labelFor`.
    */
   barnLabel?: keyof BarnLabels;
+  /**
+   * Horse screens. A CLIENT is shown this row only when their family owns a
+   * horse (`NavViewer.ownsHorse`); a lesson family has no horse to blanket,
+   * turn out or read about. Admin and staff are unaffected. Navigation only —
+   * the screens still guard themselves and RLS still scopes them.
+   */
+  ownersOnly?: boolean;
 };
+
+/** Facts about the viewer that decide a row, beyond role and flags. */
+export type NavViewer = { ownsHorse: boolean };
 
 /** Barn-configured names for product capabilities (config/barn.ts). */
 export type BarnLabels = { learning: string };
@@ -223,6 +233,7 @@ const BARN_HORSES: DestinationGroup = {
       title: "My horses",
       icon: "horse",
       roles: ["parent"],
+      ownersOnly: true,
     },
     {
       flag: "care",
@@ -257,12 +268,14 @@ const BARN_OPERATIONS: DestinationGroup = {
       title: "Blanketing",
       icon: "horse",
       roles: ALL,
+      ownersOnly: true,
     },
     {
       href: "/barn/turnout",
       title: "Turnout",
       icon: "pin",
       roles: ALL,
+      ownersOnly: true,
     },
     {
       href: "/barn/maintenance",
@@ -329,7 +342,7 @@ export const BARN_GROUPS: DestinationGroup[] = [
  * a landing page; `lessonSegments` builds it. The FIRST visible entry is what
  * /lessons itself shows, which is why two entries share the "/lessons" href:
  * an admin opens on Students, a family on its own lessons. Staff have no
- * /lessons view of their own and are sent to Shows.
+ * /lessons view of their own and are sent to their first segment, Today.
  *
  * The old addresses (/manage/lesson-templates, /lessons/mine, /lessons/makeups)
  * redirect here. A family's makeup offers now sit at the top of its lessons —
@@ -351,6 +364,14 @@ export const LESSONS_GROUP: DestinationGroup = {
       title: "Students",
       icon: "people",
       roles: ADMIN,
+    },
+    // Staff open the tab on who is riding today (2026-12-02), not on Shows.
+    {
+      flag: "lessons",
+      href: "/lessons/today",
+      title: "Today",
+      icon: "calendar",
+      roles: ["staff"],
     },
     {
       flag: "shows",
@@ -460,6 +481,7 @@ export const SETTINGS_YOURS_GROUP: DestinationGroup = {
       title: "Your horses",
       icon: "horse",
       roles: ["parent"],
+      ownersOnly: true,
     },
     {
       flag: "horses",
@@ -477,11 +499,20 @@ export const SETTINGS_YOURS_GROUP: DestinationGroup = {
     },
     {
       // The barn's own wording, in sections; the admin edits it here (0033).
+      // Prep flag for the ADMIN, so the wording is written before anyone is
+      // asked to agree to it; everyone else reads it once the feature is on.
+      flag: "studentPaperworkPrep",
+      href: "/more/handbook",
+      title: "Barn handbook",
+      icon: "document",
+      roles: ADMIN,
+    },
+    {
       flag: "studentPaperwork",
       href: "/more/handbook",
       title: "Barn handbook",
       icon: "document",
-      roles: ALL,
+      roles: ["staff", "parent"],
     },
   ],
 };
@@ -502,10 +533,13 @@ export function visibleEntries(
   group: DestinationGroup,
   role: Role,
   isEnabled: (flag: BarnFeatureFlag) => boolean,
+  /** Omitted: every row the role and flags allow (the nav tests' widest view). */
+  viewer?: NavViewer,
 ): Destination[] {
   return group.entries.filter(
     (entry) =>
       entry.roles.includes(role) &&
+      !(entry.ownersOnly && role === "parent" && viewer && !viewer.ownsHorse) &&
       (!entry.flag || isEnabled(entry.flag)) &&
       roleCanAccess(role, pathOf(entry.href)),
   );
@@ -545,6 +579,7 @@ export function sidebarFor(
   role: Role,
   isEnabled: (flag: BarnFeatureFlag) => boolean,
   labels?: Partial<BarnLabels>,
+  viewer?: NavViewer,
 ): SidebarModel {
   const seen = new Set<string>();
 
@@ -557,7 +592,7 @@ export function sidebarFor(
 
   const fromGroups = (groups: DestinationGroup[]): SidebarLink[] =>
     groups.flatMap((group) =>
-      visibleEntries(group, role, isEnabled).map((entry) => ({
+      visibleEntries(group, role, isEnabled, viewer).map((entry) => ({
         href: entry.href,
         label: labelFor(entry, labels),
         icon: { kind: "icon" as const, name: entry.icon },
