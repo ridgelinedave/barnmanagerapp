@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { TableRowLink } from "@/components/ui/TableRowLink";
 
 /**
  * The desktop shell's data table (DESIGN-MASTER §14b: "tables are correct and
@@ -20,9 +21,13 @@ import Link from "next/link";
  * refresh, and needs no JavaScript. The current sort is announced with
  * `aria-sort` on the header, not just shown with an arrow.
  *
- * A ROW LINK covers the whole row (a stretched link on the first cell), so the
- * row is the target, as it is on the phone — but it is still ONE link per row
- * in the tab order, not one per cell.
+ * A ROW LINK: the whole row is the target, as it is on the phone, but it is
+ * still ONE link per row (the first cell's) in the tab order and to a screen
+ * reader. The row is a TableRowLink, which follows that href on a click —
+ * NOT a stretched link over a `relative` <tr>: WebKit does not position
+ * against a table row, so every row's overlay covered the whole table and
+ * Safari opened the last row wherever you clicked (fixed 2026-12-02). Nothing
+ * in a table is positioned; `tests/table-rows-webkit.mjs` proves it in WebKit.
  */
 
 export type SortDir = "asc" | "desc";
@@ -172,38 +177,36 @@ export function DataTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
-            <tr
-              key={row.key}
-              className={`relative border-b border-line transition-colors duration-100 hover:bg-surface ${row.muted ? "text-muted" : ""}`}
-            >
-              {columns.map((column, index) => {
-                const content = row.cells[column.key];
-                const cellClass = `h-10 px-3 py-1.5 align-middle ${column.numeric ? "text-right tabular-nums" : ""} ${column.className ?? ""}`;
-                if (index === 0 && row.href) {
-                  return (
-                    <td key={column.key} className={cellClass}>
-                      {/* The stretched link: its ::after covers the row, so the
-                          whole row is the target. Controls in later cells sit
-                          above it with `relative z-10`. */}
-                      <Link
-                        href={row.href}
-                        className="font-semibold after:absolute after:inset-0 after:content-[''] hover:underline"
-                      >
-                        {content}
-                      </Link>
-                    </td>
-                  );
-                }
+          {rows.map((row) => {
+            const rowClass = `border-b border-line transition-colors duration-100 hover:bg-surface ${row.muted ? "text-muted" : ""}`;
+            const cells = columns.map((column, index) => {
+              const content = row.cells[column.key];
+              const cellClass = `h-10 px-3 py-1.5 align-middle ${column.numeric ? "text-right tabular-nums" : ""} ${column.className ?? ""}`;
+              if (index === 0 && row.href) {
                 return (
-                  <td key={column.key} className={`${cellClass} ${index === 0 ? "font-semibold" : ""}`}>
-                    {/* relative z-10 keeps any control in a cell clickable over a row link. */}
-                    <span className="relative z-10">{content}</span>
+                  <td key={column.key} className={cellClass}>
+                    <Link href={row.href} className="font-semibold hover:underline">
+                      {content}
+                    </Link>
                   </td>
                 );
-              })}
-            </tr>
-          ))}
+              }
+              return (
+                <td key={column.key} className={`${cellClass} ${index === 0 ? "font-semibold" : ""}`}>
+                  {content}
+                </td>
+              );
+            });
+            return row.href ? (
+              <TableRowLink key={row.key} href={row.href} className={rowClass}>
+                {cells}
+              </TableRowLink>
+            ) : (
+              <tr key={row.key} className={rowClass}>
+                {cells}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
