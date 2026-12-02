@@ -45,6 +45,18 @@
         "studentPaperwork"
       ],
       "port": 3230
+    },
+    {
+      "name": "crouse-barn-app-test-prep",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev:test",
+        "--",
+        "--flags",
+        "studentPaperworkPrep"
+      ],
+      "port": 3230
     }
   ]
 }
