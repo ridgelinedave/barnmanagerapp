@@ -39,6 +39,9 @@ yarn-error.log*
 # Seeded fixture credentials, written by supabase/seed/seed.mjs
 supabase/seed/seed-output.json
 
+# Data backups taken before a production clean-up (scripts/remove-test-data.mjs)
+/backups/
+
 # Local tooling caches
 .impeccable/
 

@@ -7,8 +7,18 @@
  *   DRY RUN (the default — reads only, changes nothing):
  *     node --env-file=.env.local scripts/remove-test-data.mjs
  *
+ *   BACKUP (reads only; required before EXECUTE):
+ *     node --env-file=.env.local scripts/remove-test-data.mjs --backup
+ *   writes backups/test-data-<plan id>.json (gitignored) — every planned row
+ *   plus every row an ON DELETE CASCADE would take, found from the catalog —
+ *   and a copy of each storage file. It refuses if those counts differ from
+ *   the dry run's.
+ *
  *   EXECUTE (only after David's yes to the dry run's exact list):
  *     node --env-file=.env.local scripts/remove-test-data.mjs --execute=<plan id>
+ *
+ * Run on production 2026-12-02, plan e70b90d0f82a (David's yes): 348 rows
+ * and 6 logins removed; the backup is in backups/ on David's machine.
  *
  * The plan id is a fingerprint of every row the dry run listed. --execute
  * recomputes the plan and refuses unless the fingerprint matches, so what runs
@@ -35,6 +45,9 @@
  */
 import pg from "pg";
 import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import { isProduction } from "./lib/db-target.mjs";
 
@@ -218,54 +231,29 @@ const storage = await rows(
   [familyIds, riderIds],
 );
 
-// What the cascades take with them — counted, so the list is complete.
+// What the cascades take with them — counted per table, so the list is
+// complete and the backup can be checked against it row for row.
 const cascade = async (sql, params) => (await rows(sql, params))[0].n;
-const cascades = {
-  "lesson bookings (lesson_riders)": await cascade(
-    `select count(*)::int n from public.lesson_riders where rider_id = any($1) or instance_id = any($2)`,
-    [riderIds, lessons.map((l) => l.id)],
-  ),
-  "makeup offers (backfill_offers)": await cascade(
-    `select count(*)::int n from public.backfill_offers where rider_id = any($1) or instance_id = any($2)`,
-    [riderIds, lessons.map((l) => l.id)],
-  ),
-  "signed forms (form_submissions)": await cascade(
-    `select count(*)::int n from public.form_submissions where family_id = any($1) or rider_id = any($2) or template_id = any($3)`,
-    [familyIds, riderIds, formTemplates.map((t) => t.id)],
-  ),
-  "show entries and results": await cascade(
-    `select (select count(*) from public.show_entries where rider_id = any($1) or show_id = any($2))
-          + (select count(*) from public.show_results where rider_id = any($1) or show_id = any($2)) n`,
-    [riderIds, shows.map((s) => s.id)],
-  ),
-  "time-clock punches (test logins only)": await cascade(
-    `select count(*)::int n from public.punches where profile_id = any($1)`,
-    [personIds],
-  ),
-  "calendar subscriptions (ical_tokens)": await cascade(
-    `select count(*)::int n from public.ical_tokens where profile_id = any($1)`,
-    [personIds],
-  ),
-  "notifications to test logins": await cascade(
-    `select count(*)::int n from public.notifications where profile_id = any($1)`,
-    [personIds],
-  ),
-  "Academy progress and enrolments (test logins)": await cascade(
-    `select (select count(*) from public.learning_progress where profile_id = any($1))
-          + (select count(*) from public.learning_enrolments where profile_id = any($1)) n`,
-    [personIds],
-  ),
-  "emergency contacts, horse assignments, standing enrolments": await cascade(
-    `select (select count(*) from public.emergency_contacts where rider_id = any($1))
-          + (select count(*) from public.horse_riders where rider_id = any($1))
-          + (select count(*) from public.lesson_enrolments where rider_id = any($1)) n`,
-    [riderIds],
-  ),
-  "pending invites into these families": await cascade(
-    `select count(*)::int n from public.invites where family_id = any($1)`,
-    [familyIds],
-  ),
-};
+const lessonIds = lessons.map((l) => l.id);
+const showIds = shows.map((s) => s.id);
+const CASCADES = [
+  ["lesson_riders", "lesson bookings", `select count(*)::int n from public.lesson_riders where rider_id = any($1) or instance_id = any($2)`, [riderIds, lessonIds]],
+  ["backfill_offers", "makeup offers", `select count(*)::int n from public.backfill_offers where rider_id = any($1) or instance_id = any($2)`, [riderIds, lessonIds]],
+  ["form_submissions", "signed forms", `select count(*)::int n from public.form_submissions where family_id = any($1) or rider_id = any($2) or template_id = any($3)`, [familyIds, riderIds, formTemplates.map((t) => t.id)]],
+  ["show_entries", "show entries", `select count(*)::int n from public.show_entries where rider_id = any($1) or show_id = any($2)`, [riderIds, showIds]],
+  ["show_results", "show results", `select count(*)::int n from public.show_results where rider_id = any($1) or show_id = any($2)`, [riderIds, showIds]],
+  ["punches", "time-clock punches (test logins only)", `select count(*)::int n from public.punches where profile_id = any($1)`, [personIds]],
+  ["ical_tokens", "calendar subscriptions", `select count(*)::int n from public.ical_tokens where profile_id = any($1)`, [personIds]],
+  ["notifications", "notifications to test logins", `select count(*)::int n from public.notifications where profile_id = any($1)`, [personIds]],
+  ["learning_progress", "Academy progress (test logins)", `select count(*)::int n from public.learning_progress where profile_id = any($1)`, [personIds]],
+  ["learning_enrolments", "Academy enrolments (test logins)", `select count(*)::int n from public.learning_enrolments where profile_id = any($1)`, [personIds]],
+  ["emergency_contacts", "emergency contacts", `select count(*)::int n from public.emergency_contacts where rider_id = any($1)`, [riderIds]],
+  ["horse_riders", "horse assignments", `select count(*)::int n from public.horse_riders where rider_id = any($1)`, [riderIds]],
+  ["lesson_enrolments", "standing enrolments", `select count(*)::int n from public.lesson_enrolments where rider_id = any($1)`, [riderIds]],
+  ["invites", "pending invites into these families", `select count(*)::int n from public.invites where family_id = any($1)`, [familyIds]],
+];
+const cascades = {}; // table -> { label, n }
+for (const [table, label, sql, params] of CASCADES) cascades[table] = { label, n: await cascade(sql, params) };
 
 const day = (d) => (d instanceof Date ? d.toISOString().slice(0, 10) : String(d));
 add("notifications", "to real people, about fixture or demo rows", notifications.map((n) => ({ id: n.id, label: `${n.who} — ${n.title}` })));
@@ -353,7 +341,7 @@ for (const g of plan) {
   for (const [label, n] of counts) console.log(`    - ${label}${n > 1 ? `  ×${n}` : ""}`);
 }
 console.log("\n  Also removed by FK cascade with the rows above:");
-for (const [what, n] of Object.entries(cascades)) console.log(`    - ${what}: ${n}`);
+for (const [table, { label, n }] of Object.entries(cascades)) console.log(`    - ${label} (${table}): ${n}`);
 
 console.log("\nPROTECTED — confirmed present, and not in the plan");
 for (const [kind, names] of Object.entries(PROTECTED)) console.log(`  ${kind}: ${names.join(", ")}`);
@@ -363,6 +351,18 @@ for (const u of unsure) console.log(`  - ${u}`);
 
 const total = plan.reduce((n, g) => n + g.items.length, 0);
 console.log(`\nPlan id: ${fingerprint}   (${total} rows named above, plus the cascades)`);
+
+const supabase = createClient(NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+  auth: { autoRefreshToken: false, persistSession: false },
+});
+const backupDir = join(dirname(fileURLToPath(import.meta.url)), "..", "backups");
+const backupFile = join(backupDir, `test-data-${fingerprint}.json`);
+
+if (process.argv.includes("--backup")) {
+  await writeBackup();
+  await db.end();
+  process.exit(0);
+}
 
 if (!approvedPlan) {
   console.log("\nDRY RUN — nothing was changed.");
@@ -375,6 +375,149 @@ if (approvedPlan !== fingerprint) {
   console.error("  Something changed since the dry run. Run the dry run again and re-approve.");
   await db.end();
   process.exit(1);
+}
+
+if (!existsSync(backupFile)) {
+  console.error(`\n✗ STOPPED: no backup for this plan. Run with --backup first (writes backups/test-data-${fingerprint}.json).`);
+  await db.end();
+  process.exit(1);
+}
+
+// ---------------------------------------------------------------------------
+// Backup: every row the plan deletes, AND every row any ON DELETE CASCADE
+// would take with it, found from the catalog (not from the list above), so
+// the backup also proves the dry run's cascade counts were complete. Columns
+// an ON DELETE SET NULL will clear are recorded too. Read-only.
+// ---------------------------------------------------------------------------
+async function writeBackup() {
+  const fks = await rows(
+    `select ps.nspname parent_schema, p.relname parent_table, pa.attname parent_col,
+            cs.nspname child_schema, c.relname child_table, a.attname child_col, con.confdeltype rule
+       from pg_constraint con
+       join pg_class c on c.oid = con.conrelid join pg_namespace cs on cs.oid = c.relnamespace
+       join pg_class p on p.oid = con.confrelid join pg_namespace ps on ps.oid = p.relnamespace
+       join pg_attribute a on a.attrelid = con.conrelid and a.attnum = con.conkey[1]
+       join pg_attribute pa on pa.attrelid = con.confrelid and pa.attnum = con.confkey[1]
+      where con.contype = 'f' and cs.nspname = 'public' and con.confdeltype in ('c', 'n')`,
+  );
+  const deleted = new Map(); // "schema.table" -> Map(key -> row)
+  const keyOf = (row) => row.id ?? JSON.stringify(row);
+  const addRows = (qt, list) => {
+    if (!deleted.has(qt)) deleted.set(qt, new Map());
+    const m = deleted.get(qt);
+    const fresh = [];
+    for (const r of list) if (!m.has(keyOf(r))) { m.set(keyOf(r), r); fresh.push(r); }
+    return fresh;
+  };
+
+  // Seeds: the plan's own rows.
+  const queue = [];
+  for (const g of plan) {
+    const list = g.items.map((i) => i.id);
+    if (!list.length) continue;
+    let got;
+    if (g.table === "auth.users") {
+      // The login record without its password hash: these are test logins,
+      // and a hash is never something to keep in a file.
+      got = await rows(
+        `select id, email, created_at, email_confirmed_at, last_sign_in_at, raw_user_meta_data, raw_app_meta_data
+           from auth.users where id = any($1)`,
+        [list],
+      );
+    } else if (g.table === "storage.objects") {
+      got = await rows(`select * from storage.objects where id = any($1)`, [list]);
+    } else {
+      got = await rows(`select * from public.${g.table} where id = any($1)`, [list]);
+    }
+    const qt = g.table.includes(".") ? g.table : `public.${g.table}`;
+    queue.push([qt, addRows(qt, got)]);
+  }
+
+  // Follow every cascade, to any depth.
+  const setNull = [];
+  while (queue.length) {
+    const [qt, parentRows] = queue.shift();
+    if (!parentRows.length) continue;
+    const [schema, table] = qt.split(".");
+    for (const fk of fks.filter((f) => f.parent_schema === schema && f.parent_table === table)) {
+      const values = [...new Set(parentRows.map((r) => r[fk.parent_col]).filter((v) => v != null))];
+      if (!values.length) continue;
+      const children = await rows(`select * from public.${fk.child_table} where ${fk.child_col} = any($1)`, [values]);
+      if (fk.rule === "c") queue.push([`public.${fk.child_table}`, addRows(`public.${fk.child_table}`, children)]);
+      else if (children.length) setNull.push({ table: fk.child_table, column: fk.child_col, rows: children });
+    }
+  }
+  // A SET NULL on a row that is itself deleted is not a change worth keeping.
+  const nulled = setNull
+    .map((s) => ({
+      table: s.table,
+      column: s.column,
+      rows: s.rows.filter((r) => !deleted.get(`public.${s.table}`)?.has(keyOf(r))).map((r) => ({ id: r.id, [s.column]: r[s.column] })),
+    }))
+    .filter((s) => s.rows.length);
+
+  // Check against the dry run: plan rows + cascade counts, per table.
+  const expected = new Map();
+  for (const g of plan) {
+    const qt = g.table.includes(".") ? g.table : `public.${g.table}`;
+    expected.set(qt, new Set(g.items.map((i) => i.id)));
+  }
+  const expectedCount = new Map([...expected].map(([qt, s]) => [qt, s.size]));
+  // The dry run's cascade figures are disjoint from its named rows (the only
+  // table in both, notifications, splits by recipient: real people named,
+  // test logins cascaded), so the expected total is the sum.
+  for (const [table, { n }] of Object.entries(cascades)) {
+    const qt = `public.${table}`;
+    expectedCount.set(qt, (expectedCount.get(qt) ?? 0) + n);
+  }
+  const mismatches = [];
+  const tables = new Set([...deleted.keys(), ...expectedCount.keys()]);
+  const counts = {};
+  for (const qt of [...tables].sort()) {
+    const got = deleted.get(qt)?.size ?? 0;
+    const want = expectedCount.get(qt) ?? 0;
+    counts[qt] = got;
+    if (got !== want) mismatches.push(`${qt}: backup has ${got}, dry run said ${want}`);
+  }
+
+  console.log("\nBACKUP — rows per table");
+  for (const [qt, n] of Object.entries(counts)) if (n) console.log(`  ${qt.padEnd(30)} ${n}`);
+  for (const s of nulled) console.log(`  (set to null, kept) ${s.table}.${s.column}: ${s.rows.length}`);
+
+  if (mismatches.length) {
+    console.error("\n✗ STOPPED: the backup does not match the dry run — no file written:");
+    for (const m of mismatches) console.error(`    ${m}`);
+    process.exitCode = 1;
+    return;
+  }
+
+  mkdirSync(backupDir, { recursive: true });
+  const files = [];
+  for (const o of deleted.get("storage.objects")?.values() ?? []) {
+    const { data, error } = await supabase.storage.from(o.bucket_id).download(o.name);
+    if (error) {
+      console.error(`\n✗ STOPPED: could not download ${o.bucket_id}/${o.name}: ${error.message}`);
+      process.exitCode = 1;
+      return;
+    }
+    const local = join(backupDir, `test-data-${fingerprint}-files`, o.bucket_id, ...o.name.split("/"));
+    mkdirSync(dirname(local), { recursive: true });
+    const bytes = Buffer.from(await data.arrayBuffer());
+    writeFileSync(local, bytes);
+    files.push({ bucket: o.bucket_id, path: o.name, local, bytes: bytes.length });
+  }
+  const out = {
+    plan_id: fingerprint,
+    taken_at: new Date().toISOString(),
+    target: target === true ? "production" : target === false ? "test" : "unknown",
+    counts,
+    set_null: nulled,
+    files,
+    rows: Object.fromEntries([...deleted].map(([qt, m]) => [qt, [...m.values()]])),
+  };
+  writeFileSync(backupFile, JSON.stringify(out, null, 2));
+  console.log(`\n✓ Backup written: backups/test-data-${fingerprint}.json`);
+  for (const f of files) console.log(`✓ File copied:    ${f.local} (${f.bytes} bytes)`);
 }
 
 // ---------------------------------------------------------------------------
@@ -425,9 +568,6 @@ try {
 }
 await db.end();
 
-const supabase = createClient(NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
 let loginFailures = 0;
 for (const id of ids("auth.users")) {
   const { error } = await supabase.auth.admin.deleteUser(id);
