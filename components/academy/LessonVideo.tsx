@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { VideoPlayer } from "@/components/VideoPlayer";
 import { ButtonLink } from "@/components/ui/Button";
+import { useMarkWatched } from "@/components/academy/lesson-watched";
 import type { Playback } from "@/lib/video";
 import { enrolInCourse, setLessonComplete } from "@/app/(app)/lessons/learn/course-actions";
 
@@ -18,6 +19,9 @@ import { enrolInCourse, setLessonComplete } from "@/app/(app)/lessons/learn/cour
  * with a 10-second countdown, Play now and Cancel. After the course's last
  * lesson it says the course is complete (when every other lesson is) and
  * offers the way back to the course.
+ *
+ * The moment the lesson is ticked off (and again at the end) it tells the
+ * page (`useMarkWatched`), so Mark complete reads Completed at once.
  *
  * Nothing is written for a lesson already complete, or a course already
  * enrolled in: no needless refresh while someone is watching.
@@ -48,6 +52,7 @@ export function LessonVideo({
   courseDoneAfterThis: boolean;
 }) {
   const router = useRouter();
+  const markWatched = useMarkWatched();
   const [ended, setEnded] = useState(false);
   const [left, setLeft] = useState(ADVANCE_SECONDS);
   const [counting, setCounting] = useState(false);
@@ -62,18 +67,23 @@ export function LessonVideo({
   }, [enrolled, courseId]);
 
   const onComplete = useCallback(() => {
+    markWatched();
     if (completed) return;
     const fd = new FormData();
     fd.set("lesson_id", lessonId);
     fd.set("completed", "true");
     void setLessonComplete(fd);
-  }, [completed, lessonId]);
+  }, [completed, lessonId, markWatched]);
 
   const onEnded = useCallback(() => {
+    // The lesson is complete by now (onComplete fired at 90%); the panel's
+    // Next is the only filled button, so Mark complete must already read
+    // Completed.
+    markWatched();
     setEnded(true);
     setLeft(ADVANCE_SECONDS);
     setCounting(Boolean(next));
-  }, [next]);
+  }, [next, markWatched]);
 
   useEffect(() => {
     if (!counting || !next) return;

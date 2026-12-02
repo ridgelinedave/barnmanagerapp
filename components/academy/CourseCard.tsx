@@ -126,7 +126,7 @@ export function CourseCard({
         <div className="flex flex-col gap-3">
           <ProgressBar percent={percent} label={`${title} progress`} />
           {continueHref && (
-            <ButtonLink href={continueHref} variant={percent >= 100 ? "secondary" : "primary"} block>
+            <ButtonLink href={continueHref} variant="secondary" block>
               {percent >= 100 ? "Watch again" : percent > 0 ? "Continue" : "Start"}
             </ButtonLink>
           )}

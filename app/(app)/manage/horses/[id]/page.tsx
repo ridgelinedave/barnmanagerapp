@@ -198,7 +198,7 @@ export default async function ManageHorsePage({
           count={training.length === 0 ? "Nothing logged" : `${training.length} sessions`}
         />
 
-        <SheetTrigger label="Log training" title="Log training" variant="primary">
+        <SheetTrigger label="Log training" title="Log training">
           <TrainingLogForm horseId={horse.id} today={barnToday()} />
         </SheetTrigger>
 

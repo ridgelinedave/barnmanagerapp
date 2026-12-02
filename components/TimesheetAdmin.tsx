@@ -113,7 +113,7 @@ export function EmployeeTimesheetCard({
           <input type="hidden" name="period_id" value={periodId} />
           <input type="hidden" name="profile_id" value={profileId} />
           <input type="hidden" name="total_minutes" value={minutes} />
-          <Button type="submit" variant="primary" block disabled={approvePending}>
+          <Button type="submit" variant="secondary" block disabled={approvePending}>
             {approvePending
               ? "Approving…"
               : approvedMinutes !== null
@@ -247,7 +247,7 @@ function CorrectionForm({
 
       <Feedback state={state} />
 
-      <Button type="submit" variant="primary" block disabled={pending}>
+      <Button type="submit" variant="secondary" block disabled={pending}>
         {pending ? "Saving…" : "Add correction"}
       </Button>
     </form>
@@ -290,7 +290,7 @@ export function TimesheetRowActions({
         <input type="hidden" name="period_id" value={periodId} />
         <input type="hidden" name="profile_id" value={profileId} />
         <input type="hidden" name="total_minutes" value={minutes} />
-        <Button type="submit" size="sm" variant="primary" arrow={false} disabled={approvePending}>
+        <Button type="submit" size="sm" variant="secondary" arrow={false} disabled={approvePending}>
           {approvePending ? "Approving…" : approvedMinutes !== null ? "Re-approve" : "Approve"}
         </Button>
       </form>

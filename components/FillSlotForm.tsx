@@ -128,7 +128,7 @@ export function FillSlotForm({
                     </label>
                   ))}
                 </fieldset>
-                <Button type="submit" variant="primary" block disabled={offerPending}>
+                <Button type="submit" variant="secondary" block disabled={offerPending}>
                   {offerPending ? "Sending…" : "Send offers — first to accept wins"}
                 </Button>
                 <Feedback state={offerState} />

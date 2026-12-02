@@ -9,7 +9,7 @@ import { requireTab } from "@/lib/guard";
 import { canManageShows, loadShow, ordinal, showDateLabel } from "@/lib/shows";
 import { listVisibleRiders } from "@/lib/lessons";
 import { listHorses } from "@/lib/horses";
-import { formatTime } from "@/lib/dates";
+import { barnToday, formatTime } from "@/lib/dates";
 import { barn, featureEnabled } from "@/config/barn";
 
 export const metadata = { title: "Show" };
@@ -72,6 +72,9 @@ export default async function ShowDetailPage({ params }: { params: Promise<{ id:
   const horseOptions = horses.map((h) => ({ id: h.id, name: h.name }));
 
   const multiDay = show.start_date !== show.end_date;
+  // One filled button: before the show, entering riders is the job; from its
+  // first day on, recording results is. The other is outlined.
+  const resultsTime = barnToday() >= show.start_date;
 
   // The desktop register of the roster and the results: tables, same data.
   const rosterRows: Row[] = entries.map((entry) => ({
@@ -233,7 +236,7 @@ export default async function ShowDetailPage({ params }: { params: Promise<{ id:
         )}
 
         {canManage && (
-          <SheetTrigger label="Add entry" title={`Enter a rider — ${show.name}`} variant="primary">
+          <SheetTrigger label="Add entry" title={`Enter a rider — ${show.name}`} variant={resultsTime ? "secondary" : "primary"}>
             <EntryForm
               showId={show.id}
               riders={riderOptions}
@@ -315,7 +318,7 @@ export default async function ShowDetailPage({ params }: { params: Promise<{ id:
           )}
 
           {canManage && (
-            <SheetTrigger label="Add a result" title={`New result — ${show.name}`} variant="primary">
+            <SheetTrigger label="Add a result" title={`New result — ${show.name}`} variant={resultsTime ? "primary" : "secondary"}>
               <ResultForm showId={show.id} riders={riderOptions} />
             </SheetTrigger>
           )}

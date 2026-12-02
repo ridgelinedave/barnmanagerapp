@@ -88,7 +88,7 @@ export default async function TurnoutPage() {
             <Card key={horse.id} className="flex flex-col gap-2 p-4">
               <h3 className="font-display text-heading leading-snug text-ink">{horse.name}</h3>
               <p className="text-caption text-muted">No turnout set.</p>
-              <SheetTrigger label="Set turnout" title={`${horse.name} — turnout`} variant="primary">
+              <SheetTrigger label="Set turnout" title={`${horse.name} — turnout`}>
                 <TurnoutPlanForm horseId={horse.id} plan={null} />
               </SheetTrigger>
             </Card>

@@ -221,7 +221,7 @@ export default async function HorseDetailPage({
         />
 
         {isBarn && (
-          <SheetTrigger label="Log training" title="Log training" variant="primary">
+          <SheetTrigger label="Log training" title="Log training">
             <TrainingLogForm horseId={horse.id} today={today} />
           </SheetTrigger>
         )}

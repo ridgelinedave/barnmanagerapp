@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { FormFeedback, Textarea } from "@/components/ui/Field";
 import { Button } from "@/components/ui/Button";
 import { saveLessonNotes, type LearningState } from "@/app/(app)/lessons/learn/actions";
@@ -13,6 +13,9 @@ const EMPTY: LearningState = { error: null, message: null };
  *
  * No label of its own: the lesson screen's one "Notes" heading labels the
  * textarea (`labelledBy`), so the word is not printed twice.
+ *
+ * Save is OUTLINED (Mark complete is the lesson page's one primary) and is
+ * enabled only once the text differs from what was last saved.
  */
 export function LearningNotesEditor({
   lessonId,
@@ -25,7 +28,14 @@ export function LearningNotesEditor({
   notes: string;
   labelledBy: string;
 }) {
-  const [state, formAction, pending] = useActionState(saveLessonNotes, EMPTY);
+  const [draft, setDraft] = useState(notes);
+  const [saved, setSaved] = useState(notes);
+  const [state, formAction, pending] = useActionState(async (prev: LearningState, formData: FormData) => {
+    const result = await saveLessonNotes(prev, formData);
+    if (!result.error) setSaved(String(formData.get("notes") ?? ""));
+    return result;
+  }, EMPTY);
+  const changed = draft !== saved;
 
   return (
     <form action={formAction} className="flex flex-col gap-3">
@@ -35,7 +45,8 @@ export function LearningNotesEditor({
         id={`notes-${lessonId}`}
         name="notes"
         rows={8}
-        defaultValue={notes}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
         aria-labelledby={labelledBy}
         aria-describedby={`notes-help-${lessonId}`}
       />
@@ -44,7 +55,7 @@ export function LearningNotesEditor({
         addresses become links.
       </p>
       <FormFeedback error={state.error} message={state.message} />
-      <Button type="submit" variant="primary" arrow={false} disabled={pending} className="lg:self-start">
+      <Button type="submit" variant="secondary" arrow={false} disabled={pending || !changed} className="self-start">
         {pending ? "Saving…" : "Save notes"}
       </Button>
     </form>
