@@ -26,6 +26,8 @@ const ROLE_SENTENCE: Record<Role, string> = {
   staff: "staff — you'll see the daily jobs, the schedule and the horses",
   parent: "a client — you'll see your riders' lessons, paperwork and horses",
 };
+/** A boarder is a client whose invite carries horses (derived, never a role). */
+const BOARDER_SENTENCE = "a boarder — you'll see your horses, the barn's day and your paperwork";
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
@@ -83,7 +85,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
           Invitation
         </h1>
         <p className="text-caption text-muted">
-          {barn.owner} has set you up at {barn.name} as {ROLE_SENTENCE[invite.role]}.
+          {barn.owner} has set you up at {barn.name} as {invite.horseNames.length ? BOARDER_SENTENCE : ROLE_SENTENCE[invite.role]}.
         </p>
       </div>
 
@@ -94,10 +96,21 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
         <ChipRow>
           <Chip
             label="Role"
-            value={invite.role === "parent" ? "Client" : invite.role === "staff" ? "Staff" : "Admin"}
+            value={
+              invite.horseNames.length
+                ? "Boarder"
+                : invite.role === "parent"
+                  ? "Client"
+                  : invite.role === "staff"
+                    ? "Staff"
+                    : "Admin"
+            }
             tone={invite.role === "parent" ? "neutral" : "gold"}
           />
           {invite.familyName && <Chip label="Family" value={invite.familyName} />}
+          {invite.horseNames.length > 0 && (
+            <Chip label={invite.horseNames.length === 1 ? "Horse" : "Horses"} value={invite.horseNames.join(", ")} />
+          )}
         </ChipRow>
 
         {invite.role === "staff" && flags.length > 0 && (

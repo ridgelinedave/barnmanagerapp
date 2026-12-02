@@ -18,7 +18,11 @@ import { inviteStatus, type Invite } from "@/lib/invites";
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type ClaimableInvite = Invite & { familyName: string | null };
+export type ClaimableInvite = Invite & {
+  familyName: string | null;
+  /** The horses a boarder's invite carries (0034) — shown to its holder only. */
+  horseNames: string[];
+};
 
 export async function loadPendingInvite(token: string): Promise<ClaimableInvite | null> {
   // A malformed token never reaches the database. Not for safety — the query
@@ -52,5 +56,14 @@ export async function loadPendingInvite(token: string): Promise<ClaimableInvite 
     familyName = (family?.name as string | undefined) ?? null;
   }
 
-  return { ...invite, familyName };
+  // A boarder's invite carries horses (0034). A missing table reads as none.
+  const { data: horses } = await supabase
+    .from("invite_horses")
+    .select("horses(name)")
+    .eq("invite_id", invite.id);
+  const horseNames = ((horses ?? []) as unknown as { horses: { name: string } | null }[])
+    .map((h) => h.horses?.name)
+    .filter((n): n is string => Boolean(n));
+
+  return { ...invite, familyName, horseNames };
 }

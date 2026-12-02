@@ -76,6 +76,8 @@ export type InstallPromptState = {
   isStandalone: boolean;
   /** iOS Safari never fires the event — it needs the manual Share → Add flow. */
   isIos: boolean;
+  /** The person said "Not now" (either card); remembered in this browser. */
+  dismissed: boolean;
   promptInstall: () => Promise<"accepted" | "dismissed" | "unavailable">;
   dismiss: () => void;
 };
@@ -124,6 +126,7 @@ export function useInstallPrompt(): InstallPromptState {
     canPrompt: Boolean(deferred) && !isStandalone && !dismissed,
     isStandalone,
     isIos,
+    dismissed,
     promptInstall,
     dismiss,
   };
