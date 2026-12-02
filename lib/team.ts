@@ -137,6 +137,51 @@ export async function listInvites(): Promise<Invite[]> {
   return (data ?? []) as Invite[];
 }
 
+/** A horse as the invite form and the Team list need it. */
+export type InviteHorse = { id: string; name: string; owner_family_id: string | null };
+
+/** Active horses, for "which horses does this boarder own". Admin's own session. */
+export async function listHorsesForInvites(): Promise<InviteHorse[]> {
+  if (!supabaseConfigured()) return [];
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("horses")
+    .select("id, name, owner_family_id")
+    .eq("active", true)
+    .order("name");
+  if (error) return [];
+  return (data ?? []) as InviteHorse[];
+}
+
+/**
+ * invite id → the horses it carries (migration 0034). An invite that carries
+ * horses is a boarder's. A missing table (0034 not applied) reads as none.
+ */
+export async function inviteHorses(): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (!supabaseConfigured() || !featureEnabled("invites")) return out;
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("invite_horses").select("invite_id, horses(name)");
+  if (error) return out;
+  for (const row of (data ?? []) as unknown as { invite_id: string; horses: { name: string } | null }[]) {
+    out.set(row.invite_id, [...(out.get(row.invite_id) ?? []), row.horses?.name ?? "A horse"]);
+  }
+  return out;
+}
+
+/**
+ * "Boarder" is DERIVED, never stored (CLAUDE.md): a client whose family owns
+ * a horse and has no riders. The role stays `parent`.
+ */
+export function isBoarderFamily(
+  familyId: string | null,
+  horses: InviteHorse[],
+  ridersByFamily: Map<string, number>,
+): boolean {
+  if (!familyId) return false;
+  return horses.some((h) => h.owner_family_id === familyId) && (ridersByFamily.get(familyId) ?? 0) === 0;
+}
+
 export async function listLevels(): Promise<Level[]> {
   if (!supabaseConfigured()) return [];
 

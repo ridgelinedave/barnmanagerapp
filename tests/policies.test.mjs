@@ -6691,6 +6691,75 @@ async function main() {
   }
 
   // ===========================================================================
+  // INVITE HORSES (migration 0034) — the horses a boarder's invite carries; the
+  // claim sets their owner to the invite's family. Admin only, like invite
+  // tags. (The claim's rule — horses from this table, for this invite, given
+  // only to its own family — is in app/invite/[token]/actions.ts and is
+  // exercised end to end in a browser, not here.)
+  // ===========================================================================
+  console.log("\n\n═══ invite horses (0034) — horses a boarder's invite carries ═══\n");
+  {
+    const TAG = "[policytest-0034]";
+    const made = { horses: [], invites: [] };
+    try {
+      const horse = await admin.from("horses").insert({ name: `${TAG} horse ${Date.now()}` }).select("id, owner_family_id").single();
+      if (horse.data?.id) made.horses.push(horse.data.id);
+      const horse2 = await admin.from("horses").insert({ name: `${TAG} second ${Date.now()}` }).select("id").single();
+      if (horse2.data?.id) made.horses.push(horse2.data.id);
+      const invite = await admin
+        .from("invites")
+        .insert({ role: "parent", family_id: familyId, full_name: `${TAG} boarder`, expires_at: new Date(Date.now() + 86_400_000).toISOString() })
+        .select("id")
+        .single();
+      if (invite.data?.id) made.invites.push(invite.data.id);
+      const inviteId = invite.data?.id;
+      check(
+        "control: admin makes two horses and a client invite",
+        Boolean(horse.data?.id && horse2.data?.id && inviteId),
+        horse.error?.message ?? horse2.error?.message ?? invite.error?.message,
+      );
+
+      const link = await admin.from("invite_horses").insert({ invite_id: inviteId, horse_id: horse.data?.id }).select("invite_id, horse_id");
+      check("control: admin puts a horse on the invite", !link.error && link.data?.length === 1, link.error?.message);
+      const linked = async (client) => (await client.from("invite_horses").select("horse_id").eq("invite_id", inviteId)).data ?? [];
+      check("control: admin reads it back", (await linked(admin)).length === 1);
+
+      check("a client CANNOT read an invite's horses", (await linked(parent)).length === 0);
+      check("staff CANNOT read an invite's horses", (await linked(staff)).length === 0);
+      check("anon CANNOT read an invite's horses", (await linked(anon)).length === 0);
+      check(
+        "a client CANNOT put a horse on an invite (even one to their own family)",
+        await writeRefused(parent.from("invite_horses").insert({ invite_id: inviteId, horse_id: horse2.data?.id }).select()),
+      );
+      check(
+        "staff CANNOT put a horse on an invite",
+        await writeRefused(staff.from("invite_horses").insert({ invite_id: inviteId, horse_id: horse2.data?.id }).select()),
+      );
+      check(
+        "a client CANNOT take a horse off an invite",
+        await writeRefused(parent.from("invite_horses").delete().eq("invite_id", inviteId).select()),
+      );
+      check("…the invite's horses are unchanged", (await linked(admin)).map((r) => r.horse_id).join() === horse.data?.id);
+      const { data: still } = await admin.from("horses").select("owner_family_id").eq("id", horse.data?.id).single();
+      check("…and carrying a horse on an invite does not change its owner", still?.owner_family_id === null);
+
+      // Cascades: deleting the horse drops the link; deleting the invite drops its links.
+      await admin.from("invite_horses").insert({ invite_id: inviteId, horse_id: horse2.data?.id });
+      check("control: the invite now carries two horses", (await linked(admin)).length === 2);
+      await admin.from("horses").delete().eq("id", horse2.data?.id);
+      check("deleting a horse removes it from the invite", (await linked(admin)).map((r) => r.horse_id).join() === horse.data?.id);
+      await admin.from("invites").delete().eq("id", inviteId);
+      const { data: orphan } = await admin.from("invite_horses").select("horse_id").eq("invite_id", inviteId);
+      check("deleting the invite removes its horses", (orphan ?? []).length === 0);
+    } finally {
+      if (made.invites.length) await admin.from("invites").delete().in("id", made.invites);
+      if (made.horses.length) await admin.from("horses").delete().in("id", made.horses);
+      const left = (await visibleIds(admin, "horses")).ids.filter((id) => made.horses.includes(id));
+      check("cleanup: this section's horses and invites are gone", left.length === 0);
+    }
+  }
+
+  // ===========================================================================
   // STANDING GUARD — function exposure
   //
   // Data-driven from the migrations, so it covers functions added later without

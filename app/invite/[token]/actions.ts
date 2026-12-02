@@ -175,6 +175,34 @@ export async function claimInvite(_prev: ClaimState, formData: FormData): Promis
     return FAIL("Your account could not be set up. Ask the barn to send a fresh invite.");
   }
 
+  // --- 4c. A boarder's horses, FROM THE INVITE (migration 0034) ---------------
+  // Rule 1 again: the horse ids come from invite_horses for THIS invite id and
+  // the family from the invite row — never from `formData`. This is the
+  // service role writing horses.owner_family_id with no RLS and no guard, so
+  // the boundary is here: only a client invite that carries a family may give
+  // horses, and only to that family. One statement, so it is all or nothing;
+  // if it fails the account is undone and the invite released, as above.
+  const { data: inviteHorseRows, error: horseReadError } = await admin
+    .from("invite_horses")
+    .select("horse_id")
+    .eq("invite_id", invite.id);
+  const horsesMissing = horseReadError?.code === "PGRST205" || horseReadError?.code === "42P01";
+  let horseError = horsesMissing ? null : horseReadError;
+  const horseIds = (inviteHorseRows ?? []).map((h) => h.horse_id as string);
+  if (!horseError && horseIds.length) {
+    if (invite.role !== "parent" || !invite.family_id) {
+      horseError = { message: "horses on an invite without a client family" } as typeof horseReadError;
+    } else {
+      const { error } = await admin.from("horses").update({ owner_family_id: invite.family_id }).in("id", horseIds);
+      horseError = error;
+    }
+  }
+  if (horseError) {
+    await admin.auth.admin.deleteUser(created.user.id);
+    await release();
+    return FAIL("Your account could not be set up. Ask the barn to send a fresh invite.");
+  }
+
   // --- 5. Sign them in -------------------------------------------------------
   // Through the COOKIE-BOUND client, not the admin one: this is the call that
   // writes the session cookies. A failure here is not fatal — the account
