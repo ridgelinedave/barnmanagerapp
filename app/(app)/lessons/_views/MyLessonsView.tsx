@@ -95,13 +95,18 @@ export async function MyLessonsView() {
         </>
       )}
 
-      <SectionHeader
-        title="Next 4 weeks"
-        count={upcoming.length > 0 ? `${upcoming.length} booked` : undefined}
-      />
+      {/* A family with no riders (a boarder) gets one line, not an empty list. */}
+      {riders.length > 0 && (
+        <SectionHeader
+          title="Next 4 weeks"
+          count={upcoming.length > 0 ? `${upcoming.length} booked` : undefined}
+        />
+      )}
 
       {upcoming.length === 0 ? (
-        <EmptyState title="No lessons booked" />
+        <EmptyState
+          title={riders.length === 0 ? "No lessons. Contact the barn to book one." : "No lessons booked. The barn schedules lessons."}
+        />
       ) : (
         upcoming.map(({ booking, instance }) => (
           <ParentLessonCard

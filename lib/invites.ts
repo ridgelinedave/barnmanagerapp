@@ -111,7 +111,9 @@ export function inviteShareText(params: {
   return (
     `Hi ${params.fullName} — here's your link to set up your ${params.barnName} account:\n\n` +
     `${params.url}\n\n` +
-    `You'll pick your own password. The link works until ${expires}.`
+    `You'll pick your own password. The link works until ${expires}.\n\n` +
+    // The app has no store listing: the home screen is how it gets an icon.
+    `Then add it to your home screen: on iPhone, tap Share, then Add to Home Screen; on Android, open the browser menu, then Install.`
   );
 }
 

@@ -10,6 +10,7 @@ import { PhotoUploadForm } from "@/components/PhotoUploadForm";
 import { uploadRiderPhoto } from "@/app/(app)/media-actions";
 import { riderPhotoUrls } from "@/lib/media";
 import { listVisibleRiders } from "@/lib/lessons";
+import { viewerOwnsHorse } from "@/lib/horses";
 import { Button } from "@/components/ui/Button";
 import { currentRole } from "@/lib/guard";
 import { getViewer } from "@/lib/session";
@@ -84,8 +85,9 @@ export default async function MorePage() {
 
   // The rows live in lib/nav.ts, because the desktop sidebar is derived from
   // the same lists. Edit them there.
-  const adminRows = visibleEntries(SETTINGS_ADMIN_GROUP, role, featureEnabled);
-  const yourRows = visibleEntries(SETTINGS_YOURS_GROUP, role, featureEnabled);
+  const navViewer = { ownsHorse: await viewerOwnsHorse(role) };
+  const adminRows = visibleEntries(SETTINGS_ADMIN_GROUP, role, featureEnabled, navViewer);
+  const yourRows = visibleEntries(SETTINGS_YOURS_GROUP, role, featureEnabled, navViewer);
 
   const hasLinks = !hasScheduleTab || yourRows.length > 0;
 
@@ -190,7 +192,8 @@ export default async function MorePage() {
               ["Name", barn.name],
               ["Owner", barn.owner],
               ["Where", barn.area],
-              ["Timezone", barn.timezone],
+              // A setting the barn's admin may need to check; nobody else acts on it.
+              ...(role === "admin" ? [["Timezone", barn.timezone] as [string, string]] : []),
             ]}
           />
         </Card>

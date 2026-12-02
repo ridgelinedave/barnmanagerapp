@@ -14,7 +14,8 @@ export type HandbookState = { error: string | null; message: string | null };
  */
 export async function saveHandbookSection(_prev: HandbookState, formData: FormData): Promise<HandbookState> {
   const state = await getViewer();
-  if (!featureEnabled("studentPaperwork") || state.status !== "viewer" || state.viewer.role !== "admin") {
+  // Prep mode is enough: the admin writes the wording before the feature is on.
+  if (!featureEnabled("studentPaperworkPrep") || state.status !== "viewer" || state.viewer.role !== "admin") {
     return { error: "Only an admin can edit the handbook.", message: null };
   }
 
