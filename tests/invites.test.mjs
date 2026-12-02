@@ -141,6 +141,10 @@ check("invitePath is relative, so it works on any host", invitePath("abc") === "
   check("it names the barn", text.includes("Crouse Equestrian"));
   check("it says when the link stops working", /works until/i.test(text));
   check(
+    "it says how to add the app to the home screen, on iPhone and on Android",
+    /iPhone, tap Share, then Add to Home Screen/.test(text) && /Android, open the browser menu, then Install/.test(text),
+  );
+  check(
     "it does NOT contain a password — there isn't one to leak",
     !/password:/i.test(text),
   );

@@ -217,7 +217,10 @@ export function StepPanel({
 
 export type RiderTagState = "done" | "todo" | "missing" | "none";
 
-/** done: oxblood tint. to do: outlined. waiver missing: solid danger. */
+/**
+ * done: oxblood tint. to do: outlined. missing: solid danger, and it reads
+ * "No waiver" — the same words as the tile and the lesson-row flag.
+ */
 function StatusTag({ name, state }: { name: string; state: RiderTagState }) {
   const look = {
     done: { className: "bg-accent-tint text-accent-text", icon: "check" as const, word: "done" },
@@ -229,7 +232,7 @@ function StatusTag({ name, state }: { name: string; state: RiderTagState }) {
   return (
     <span className={`inline-flex items-center gap-1 rounded-chip px-1.5 py-0.5 font-condensed text-micro uppercase ${look.className}`}>
       {look.icon && <Icon name={look.icon} className="size-3 shrink-0" strokeWidth={2.5} />}
-      {name} {look.word}
+      {state === "missing" ? `No ${name.toLowerCase()}` : `${name} ${look.word}`}
     </span>
   );
 }

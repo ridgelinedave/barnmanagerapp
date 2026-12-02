@@ -215,8 +215,8 @@ export function BulkMarkSignedForm({ riders, today }: { riders: { id: string; la
     form.current?.querySelectorAll<HTMLInputElement>('input[name="rider_id"]').forEach((box) => (box.checked = checked));
 
   return (
-    <form ref={form} action={action} className="flex flex-col gap-3 rounded-card border border-rule bg-surface p-4 lg:max-w-xl">
-      <h2 className="font-display text-heading text-ink">Mark several waivers signed</h2>
+    // The section around it carries the heading (app/(app)/manage/paperwork).
+    <form ref={form} action={action} className="flex flex-col gap-3">
       <p className="text-caption text-muted">For riders who already signed on paper or at the link. Each is recorded as signed on the date below.</p>
       <div className="flex gap-2">
         <Button type="button" variant="ghost" onClick={() => setAll(true)}>

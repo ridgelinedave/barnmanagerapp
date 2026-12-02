@@ -284,8 +284,13 @@ export async function waiverRequiredToBook(): Promise<boolean> {
 /* The handbook                                                                */
 /* -------------------------------------------------------------------------- */
 
-export async function listHandbook(): Promise<HandbookSection[]> {
-  if (!on()) return [];
+/**
+ * The handbook's sections. Prep mode is enough for the ADMIN (who writes it
+ * before the feature goes on); everyone else needs the full flag. The caller
+ * passes the role it already resolved; RLS still decides the rows.
+ */
+export async function listHandbook(role: string): Promise<HandbookSection[]> {
+  if (!(role === "admin" ? adminOn() : on())) return [];
   const supabase = await createClient();
   const { data, error } = await supabase.from("handbook_sections").select("*").order("position", { ascending: true });
   if (error) return [];

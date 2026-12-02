@@ -449,6 +449,72 @@ export function DuePanel({
 }
 
 /* -------------------------------------------------------------------------- */
+/* A client's own horses                                                       */
+/* -------------------------------------------------------------------------- */
+
+export type YourHorse = {
+  id: string;
+  href: string;
+  name: string;
+  photoUrl: string | null;
+  /** "AM: 2 qt grain · PM: hay" */
+  feed: string;
+  /** "Farrier · due Sat, Dec 5", or nothing due this week. */
+  care: string | null;
+  overdue: boolean;
+};
+
+/**
+ * The family's horses, first on a boarder's Home: a photo circle, the name,
+ * today's feed and the next care due. Overdue care tints the row and says so,
+ * exactly as Due this week does for the barn.
+ */
+export function HorsesPanel({
+  horses,
+  allHref,
+  failed = false,
+}: {
+  horses: YourHorse[];
+  allHref: string;
+  /** The read failed: say so instead of the empty line. */
+  failed?: boolean;
+}) {
+  return (
+    <Panel title="Your horses" count={failed ? undefined : horses.length} action={{ href: allHref, label: "All" }}>
+      {failed ? (
+        <PanelFailed />
+      ) : horses.length === 0 ? (
+        <PanelEmpty>No horses yet.</PanelEmpty>
+      ) : (
+        <ul>
+          {horses.map((horse) => (
+            <li key={horse.id} className="border-b border-line last:border-b-0">
+              <Link
+                href={horse.href}
+                className={`${ROW} border-b-0 ${horse.overdue ? "bg-danger-soft" : ROW_PLAIN}`}
+              >
+                <Avatar name={horse.name} src={horse.photoUrl} size="row" />
+                <span className="min-w-0 flex-1">
+                  <span className={ROW_NAME}>{horse.name}</span>
+                  <span className={`${ROW_DETAIL} line-clamp-2`}>{horse.feed}</span>
+                  {horse.care && <span className={ROW_DETAIL}>{horse.care}</span>}
+                </span>
+                {horse.overdue && (
+                  <span className="shrink-0 rounded-full bg-danger px-2.5 py-0.5 font-condensed text-micro uppercase text-white">
+                    Overdue
+                  </span>
+                )}
+                {CHEVRON}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
 /* Maintenance                                                                 */
 /* -------------------------------------------------------------------------- */
 
@@ -730,7 +796,7 @@ export function NextLessonPanel({
       {failed ? (
         <PanelFailed />
       ) : !lesson ? (
-        <PanelEmpty>No lessons booked.</PanelEmpty>
+        <PanelEmpty>No lessons booked. The barn schedules lessons.</PanelEmpty>
       ) : (
         <Link href={href} className={`${ROW} ${ROW_PLAIN}`}>
           <span

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseConfigured } from "@/lib/env";
 import type { FeedPlan, Horse, HorseBasics, Meal, Rider } from "@/lib/types";
@@ -16,6 +17,25 @@ import type { FeedPlan, Horse, HorseBasics, Meal, Rider } from "@/lib/types";
  * is a column projection, and a projection cannot be expressed as a row policy,
  * so it comes from horses_basics() — see migration 0010.
  */
+/**
+ * Does the viewer's family own an active horse? For a client this is the whole
+ * answer to "show them the horse screens" (My horses, Blanketing, Turnout,
+ * Your horses): RLS returns a client only their own family's horses, so any
+ * row at all means one is theirs. Admin and staff always have horses to see.
+ * A failed read answers yes — hiding a boarder's own horse over a hiccup is
+ * worse than an empty screen for a lesson family.
+ *
+ * cache(): the layout's sidebar and the page both ask, once per request.
+ */
+export const viewerOwnsHorse = cache(async (role: string): Promise<boolean> => {
+  if (role !== "parent") return true;
+  if (!supabaseConfigured()) return true;
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("horses").select("id").eq("active", true).limit(1);
+  if (error) return true;
+  return (data ?? []).length > 0;
+});
+
 export async function listHorses(): Promise<Horse[]> {
   if (!supabaseConfigured()) return [];
 

@@ -37,6 +37,7 @@ import {
   pathOf,
   roleCanAccess,
   sidebarFor,
+  visibleEntries,
 } from "../lib/nav.ts";
 
 let passed = 0;
@@ -254,6 +255,50 @@ for (const role of ROLES) {
   ]) {
     check(`admin on ${path} → ${want ?? "nothing"} is current`, currentHref(admin, path) === want, `got ${currentHref(admin, path)}`);
   }
+}
+
+console.log("\nhorse screens follow the horse (2026-12-02)\n");
+{
+  const HORSE_SCREENS = ["/more/horses", "/barn/blanketing", "/barn/turnout"];
+  const on = () => true;
+  const client = (ownsHorse) => sidebarHrefs(sidebarFor("parent", on, undefined, { ownsHorse }));
+  // Positive control first: the rows exist and a client who owns a horse gets them.
+  for (const href of HORSE_SCREENS) {
+    check(`control: a client who owns a horse is shown ${href}`, client(true).includes(href));
+  }
+  for (const href of HORSE_SCREENS) {
+    check(`a client whose family owns no horse is NOT shown ${href}`, !client(false).includes(href));
+  }
+  const landing = [...BARN_GROUPS, SETTINGS_YOURS_GROUP].flatMap((g) => visibleEntries(g, "parent", on, { ownsHorse: false }));
+  check(
+    "…nor on the Barn and More landing pages (My horses, Blanketing, Turnout, Your horses)",
+    !landing.some((e) => HORSE_SCREENS.includes(e.href)),
+    landing.map((e) => e.title).join(", "),
+  );
+  check("…and Supplies, which is not a horse screen, stays", landing.some((e) => e.href === "/barn/supplies"));
+  for (const role of ["staff", "admin"]) {
+    const hrefs = sidebarHrefs(sidebarFor(role, on, undefined, { ownsHorse: false }));
+    check(`${role} keep Blanketing and Turnout whatever the flag says`, hrefs.includes("/barn/blanketing") && hrefs.includes("/barn/turnout"));
+  }
+}
+
+console.log("\nthe handbook in prep mode (2026-12-02)\n");
+{
+  const prepOnly = (flag) => flag === "studentPaperworkPrep";
+  check("prep mode: the admin is shown the handbook", sidebarHrefs(sidebarFor("admin", prepOnly)).includes("/more/handbook"));
+  for (const role of ["staff", "parent"]) {
+    check(`prep mode: ${role} is NOT shown the handbook`, !sidebarHrefs(sidebarFor(role, prepOnly)).includes("/more/handbook"));
+  }
+  const full = (flag) => flag === "studentPaperwork" || flag === "studentPaperworkPrep";
+  for (const role of ROLES) {
+    check(`full feature: ${role} is shown the handbook`, sidebarHrefs(sidebarFor(role, full)).includes("/more/handbook"));
+  }
+}
+
+console.log("\nstaff open Lessons on today (2026-12-02)\n");
+{
+  const first = visibleEntries(LESSONS_GROUP, "staff", () => true)[0];
+  check("staff's first Lessons segment is Today (/lessons/today), not Shows", first?.href === "/lessons/today", first?.href);
 }
 
 console.log(`\n${passed} passed, ${failures.length} failed`);
