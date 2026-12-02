@@ -936,6 +936,58 @@ async function main() {
     }
   }
 
+  // --- a draft Academy course (0028) ------------------------------------------
+  //
+  // The academy section asserts "every lesson has a section" with a control
+  // that there ARE lessons. On production that leaned on the barn's real
+  // courses; on the test project nothing exists unless the seed makes it. A
+  // DRAFT (published = false), so no client or staff session ever sees it, and
+  // no video: nothing is uploaded to Stream.
+  {
+    const probe = await supabase.from("learning_sections").select("id").limit(1);
+    if (!(probe.error && /schema cache|does not exist/i.test(probe.error.message))) {
+      const TITLE = "Phase 2 Fixture Course";
+      let { data: course } = await supabase.from("learning_modules").select("id").eq("title", TITLE).maybeSingle();
+      if (!course) {
+        const made = await supabase
+          .from("learning_modules")
+          .insert({ title: TITLE, description: "Draft fixture. Never published.", position: 999, published: false })
+          .select("id")
+          .single();
+        if (made.error) fail("Could not create the fixture course", made.error);
+        course = made.data;
+      }
+      let { data: section } = await supabase
+        .from("learning_sections")
+        .select("id")
+        .eq("module_id", course.id)
+        .limit(1)
+        .maybeSingle();
+      if (!section) {
+        const made = await supabase
+          .from("learning_sections")
+          .insert({ module_id: course.id, title: "Phase 2 Fixture Section", position: 0 })
+          .select("id")
+          .single();
+        if (made.error) fail("Could not create the fixture course's section", made.error);
+        section = made.data;
+      }
+      const { data: lesson } = await supabase
+        .from("learning_lessons")
+        .select("id")
+        .eq("module_id", course.id)
+        .limit(1)
+        .maybeSingle();
+      if (!lesson) {
+        const made = await supabase
+          .from("learning_lessons")
+          .insert({ module_id: course.id, section_id: section.id, title: "Phase 2 Fixture Lesson", position: 0 });
+        if (made.error) fail("Could not create the fixture course's lesson", made.error);
+      }
+      console.log(`  learning      1 draft course, 1 section, 1 lesson (no video)`);
+    }
+  }
+
   // --- record the fixture ids for the policy tests ----------------------------
   const output = {
     generatedAt: new Date().toISOString(),

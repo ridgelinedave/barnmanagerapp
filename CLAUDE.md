@@ -121,9 +121,21 @@ gitignored (`.env*`); never print a value from either.
   variants are explicit: `db:apply:prod`, `db:verify:prod`, `db:advisor:prod`.
 - `npm run dev:test` runs the app on :3230 against monarch-test (browser
   checks that sign in as a fixture user run against this, never production).
+  `npm run dev:test -- --flags studentPaperwork` switches named feature flags
+  on for that dev server only; `featureEnabled` honours the override only
+  under `next dev`, so a production build ignores it.
 - **A migration goes to monarch-test first** (`db:apply`), passes the full
   gate there, and only then is applied to production (`db:apply:prod`),
   followed by `db:advisor:prod`.
+- **The two projects' privileges must match (`npm run db:grants`).**
+  monarch-test is a newer Supabase project: Supabase no longer auto-grants
+  new tables and functions to `anon`/`authenticated`/`service_role`, while
+  production (older) does, and the migrations' revokes assume it does. A test
+  database that grants LESS than production makes deny tests pass for the
+  wrong reason. `db:grants` diffs every table, column, sequence and function
+  ACL and the default privileges in `public`; `-- --apply` makes the test
+  project match (it only ever reads production). A fresh test project needs
+  `db:apply -- --all`, then `db:grants -- --apply`, before `db:seed`.
 
 ### Testing
 
@@ -338,6 +350,7 @@ in this app. Accessibility outranks the design system.
 | `npm run db:gate` | The green gate, on monarch-test: seed → test:policies → test:policies (no re-seed) → db:advisor. Refuses production |
 | `npm run db:advisor:prod` / `db:verify:prod` | The read-only Advisor lints / schema introspection against production |
 | `npm run dev:test` | The app on :3230 against monarch-test |
+| `npm run db:grants` | Diff monarch-test's privileges against production's (`-- --apply` fixes the test project; reads production only) |
 | `npm run check:tables` | Static guard: no positioned `<tr>` or stretched link in a table (in `verify`) |
 | `npm run test:tables` | WebKit: first, middle and last row of every linked table open their own record (needs a running app; `TABLES_BASE_URL`) |
 | `npm run db:advisor` | Supabase Security Advisor lints (splinter) against monarch-test; `db:advisor:prod` for production |

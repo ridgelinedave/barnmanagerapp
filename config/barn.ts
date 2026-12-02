@@ -558,9 +558,20 @@ export const barn = {
 
 export type Barn = typeof barn;
 
+/**
+ * DEVELOPMENT-ONLY flag override, for rehearsing a flagged feature on the test
+ * project (`npm run dev:test -- --flags studentPaperwork`). Honoured only when
+ * NODE_ENV is "development" — i.e. `next dev` — so a production build (Vercel,
+ * `next build`) compiles this to an empty list whatever the environment says,
+ * and the flags above stay the only switch for the live app.
+ */
+const DEV_FLAGS_ON: readonly string[] =
+  process.env.NODE_ENV === "development" ? (process.env.NEXT_PUBLIC_DEV_FLAGS_ON ?? "").split(",").filter(Boolean) : [];
+
 /** Convenience guard so callers read flags in one obvious way. */
 export function featureEnabled(flag: BarnFeatureFlag): boolean {
+  const on = (f: BarnFeatureFlag) => barn.features[f] || DEV_FLAGS_ON.includes(f);
   // The full feature includes its own prep screen.
-  if (flag === "studentPaperworkPrep") return barn.features.studentPaperworkPrep || barn.features.studentPaperwork;
-  return barn.features[flag];
+  if (flag === "studentPaperworkPrep") return on("studentPaperworkPrep") || on("studentPaperwork");
+  return on(flag);
 }
