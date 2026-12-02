@@ -35,12 +35,17 @@ import {
 import { INVITE_STATUS_LABELS } from "@/lib/invites";
 import { requireTab } from "@/lib/guard";
 import { LessonsEndForm } from "@/components/LessonsEndForm";
+import { DeleteWithImpact } from "@/components/DeleteWithImpact";
+import { deleteFamily, deleteRider, familyDeleteImpact, riderDeleteImpact } from "./delete-actions";
 import { lastZonedDay, noticeDate } from "@/lib/academy-access";
 import { listTags, tagNamesByProfile } from "@/lib/tags";
 import Link from "next/link";
 import {
+  inviteHorses,
+  isBoarderFamily,
   listFamilies,
   listFamiliesWithRiders,
+  listHorsesForInvites,
   listInvites,
   listLevels,
   listTeam,
@@ -79,15 +84,25 @@ export default async function ManageTeamPage({
   const params = await searchParams;
   const sortState = parseSort(params, ["name", "role", "family"], { key: "role", dir: "asc" });
 
-  const [team, families, familiesWithRiders, levels, invites, tagsByPerson, allTags] = await Promise.all([
-    listTeam(),
-    listFamilies(),
-    listFamiliesWithRiders(),
-    listLevels(),
-    listInvites(),
-    tagNamesByProfile(),
-    listTags(),
-  ]);
+  const [team, families, familiesWithRiders, levels, invites, tagsByPerson, allTags, horses, horsesByInvite] =
+    await Promise.all([
+      listTeam(),
+      listFamilies(),
+      listFamiliesWithRiders(),
+      listLevels(),
+      listInvites(),
+      tagNamesByProfile(),
+      listTags(),
+      listHorsesForInvites(),
+      inviteHorses(),
+    ]);
+  // "Boarder" is derived, never stored: a client whose family owns a horse
+  // and has no riders (CLAUDE.md). The role stays `parent`.
+  const ridersByFamily = new Map(familiesWithRiders.map((f) => [f.id, f.riders.length]));
+  const roleLabel = (person: { role: Role; family_id: string | null }) =>
+    person.role === "parent" && isBoarderFamily(person.family_id, horses, ridersByFamily)
+      ? "Boarder"
+      : ROLE_LABELS[person.role];
   // Every tag, for the invite form's "they get these on accepting".
   const tagList = allTags.map((t) => ({ id: t.id, name: t.name }));
   // A person's tags (Settings → Tags), each linking to the tag's page.
@@ -130,7 +145,7 @@ export default async function ManageTeamPage({
         name,
         role: (
           <Chip
-            value={ROLE_LABELS[person.role]}
+            value={roleLabel(person)}
             tone={ROLE_TONES[person.role]}
             icon={person.role === "parent" ? undefined : "check"}
           />
@@ -160,7 +175,7 @@ export default async function ManageTeamPage({
       muted: status !== "pending",
       cells: {
         name: invite.full_name,
-        role: ROLE_LABELS[invite.role],
+        role: horsesByInvite.has(invite.id) ? "Boarder" : ROLE_LABELS[invite.role],
         family: invite.family_id ? (familyName.get(invite.family_id) ?? "—") : "—",
         email: invite.email ?? "—",
         status: (
@@ -185,7 +200,7 @@ export default async function ManageTeamPage({
         featureEnabled("invites") ? (
           <div className="hidden lg:block">
             <SheetTrigger label="Invite" title="New invite" variant="primary">
-              <InviteForm families={families} tags={tagList} />
+              <InviteForm families={families} tags={tagList} horses={horses} />
             </SheetTrigger>
           </div>
         ) : undefined
@@ -237,7 +252,7 @@ export default async function ManageTeamPage({
                     {facts && <p className="mt-0.5 text-caption text-muted">{facts}</p>}
                   </div>
                   <Chip
-                    value={ROLE_LABELS[person.role]}
+                    value={roleLabel(person)}
                     tone={ROLE_TONES[person.role]}
                     icon={person.role === "parent" ? undefined : "check"}
                   />
@@ -305,6 +320,7 @@ export default async function ManageTeamPage({
                     invite={invite}
                     familyName={invite.family_id ? (familyName.get(invite.family_id) ?? null) : null}
                     barnName={barn.name}
+                    horseNames={horsesByInvite.get(invite.id)}
                   />
                 ))}
               </Card>
@@ -313,7 +329,7 @@ export default async function ManageTeamPage({
 
           <div className={MOBILE_ONLY}>
             <SheetTrigger label="Invite" title="New invite" variant="primary">
-              <InviteForm families={families} tags={tagList} />
+              <InviteForm families={families} tags={tagList} horses={horses} />
             </SheetTrigger>
           </div>
         </section>
@@ -412,11 +428,22 @@ export default async function ManageTeamPage({
                           )}
 
                           <SheetTrigger label="Edit" title={rider.name}>
-                            <RiderForm
-                              familyId={family.id}
-                              rider={rider}
-                              levels={levels}
-                            />
+                            <div className="flex flex-col gap-6">
+                              <RiderForm
+                                familyId={family.id}
+                                rider={rider}
+                                levels={levels}
+                              />
+                              <div className="border-t border-line pt-4">
+                                <DeleteWithImpact
+                                  id={rider.id}
+                                  name={rider.name}
+                                  label="Delete rider"
+                                  loadImpact={riderDeleteImpact}
+                                  action={deleteRider}
+                                />
+                              </div>
+                            </div>
                           </SheetTrigger>
                         </Sunk>
                       </li>
@@ -433,7 +460,18 @@ export default async function ManageTeamPage({
                   <RiderForm familyId={family.id} levels={levels} />
                 </SheetTrigger>
                 <SheetTrigger label="Edit family" title={family.name}>
-                  <FamilyForm family={family} />
+                  <div className="flex flex-col gap-6">
+                    <FamilyForm family={family} />
+                    <div className="border-t border-line pt-4">
+                      <DeleteWithImpact
+                        id={family.id}
+                        name={family.name}
+                        label="Delete family"
+                        loadImpact={familyDeleteImpact}
+                        action={deleteFamily}
+                      />
+                    </div>
+                  </div>
                 </SheetTrigger>
               </div>
             </Card>
