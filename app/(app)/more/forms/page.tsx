@@ -97,7 +97,7 @@ export default async function FormsPage() {
                     <p className="mt-1 text-caption text-muted">{template.description}</p>
                   )}
                 </div>
-                <ButtonLink href={`/more/forms/${submission.id}`} variant="primary" block>
+                <ButtonLink href={`/more/forms/${submission.id}`} variant="secondary" block>
                   Open
                 </ButtonLink>
               </Card>

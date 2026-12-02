@@ -2,12 +2,12 @@
 
 import { useId, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
-import { formatTotal, outlineSummary, totalSeconds } from "@/lib/academy-format";
+import { formatTotal, totalSeconds } from "@/lib/academy-format";
 import { AcademyLessonRow, type AcademyLessonRowProps } from "@/components/academy/AcademyLessonRow";
 
 /**
  * A course's sections and lessons — Circle's course page structure:
- * "N sections · M lessons", Expand all / Collapse all, collapsible sections
+ * Expand all / Collapse all (the totals are in the course page's cover row), collapsible sections
  * each showing their lesson count, lesson rows beneath.
  *
  * Each section header is a disclosure button (aria-expanded, 44px+), the
@@ -38,7 +38,6 @@ export function CourseOutline({
   const fallback = sections.find((s) => s.lessons.some((l) => l.current))?.id ?? sections[0]?.id;
   const [open, setOpen] = useState<Set<string>>(() => new Set(initiallyOpen ?? (fallback ? [fallback] : [])));
   const baseId = useId();
-  const total = sections.reduce((n, s) => n + s.lessons.length, 0);
   const allOpen = sections.length > 0 && sections.every((s) => open.has(s.id));
 
   const toggle = (id: string) =>
@@ -51,19 +50,15 @@ export function CourseOutline({
 
   return (
     <div className="flex flex-col gap-3">
-      {(heading || !compact) && (
+      {/* No totals line here: the course page's cover row carries them. */}
+      {(heading || sections.length > 1) && (
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           {heading && <h2 className="min-w-0 flex-1 font-display text-title text-ink">{heading}</h2>}
-          {!compact && (
-            <p className="min-w-0 flex-1 font-condensed text-label font-medium uppercase tracking-[0.08em] text-muted">
-              {outlineSummary(sections.length, total, totalSeconds(sections.flatMap((s) => s.lessons)))}
-            </p>
-          )}
           {sections.length > 1 && (
             <button
               type="button"
               onClick={() => setOpen(allOpen ? new Set() : new Set(sections.map((s) => s.id)))}
-              className="-my-2 flex min-h-11 items-center text-[0.9375rem] font-semibold text-accent-text underline-offset-4 lg:hover:underline"
+              className="-my-2 ml-auto flex min-h-11 items-center text-[0.9375rem] font-semibold text-accent-text underline-offset-4 lg:hover:underline"
             >
               {allOpen ? "Collapse all" : "Expand all"}
             </button>

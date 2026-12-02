@@ -152,7 +152,12 @@ function PersonRoleForm({
 }) {
   const [state, formAction, pending] = useActionState(updatePersonRole, EMPTY);
   const [role, setRole] = useState<Role>(person.role);
+  // The second step: asked for this role (picking another role cancels it).
+  const [askedFor, setAskedFor] = useState<Role | null>(null);
+  // Once saved, the role is the person's own again and the question is gone.
+  const asking = askedFor !== null && askedFor === role && role !== person.role;
   const id = useId();
+  const who = person.full_name ?? "this person";
 
   const leavingLastAdmin = isOnlyAdmin && person.role === "admin" && role !== "admin";
   const losingFamily = person.role === "parent" && role !== "parent" && person.family_id !== null;
@@ -212,14 +217,34 @@ function PersonRoleForm({
 
       <Feedback state={state} />
 
-      <Button
-        type="submit"
-        variant="primary"
-        block
-        disabled={pending || leavingLastAdmin || role === person.role}
-      >
-        {pending ? "Saving…" : role === person.role ? "Role unchanged" : `Make ${ROLE_LABELS[role].toLowerCase()}`}
-      </Button>
+      {/* Outlined: Save details is the sheet's one primary. A role change asks
+          first, naming the person and the new role; Keep comes first. */}
+      {asking ? (
+        <div role="group" aria-label="Confirm the role change" className="flex flex-col gap-3">
+          <p className="text-body text-ink">
+            Change {who} from {ROLE_LABELS[person.role]} to {ROLE_LABELS[role]}?
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="ghost" arrow={false} autoFocus onClick={() => setAskedFor(null)}>
+              Keep {ROLE_LABELS[person.role]}
+            </Button>
+            <Button type="submit" variant="secondary" arrow={false} disabled={pending}>
+              {pending ? "Saving…" : `Make ${who} ${ROLE_LABELS[role]}`}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <Button
+          type="button"
+          variant="secondary"
+          block
+          arrow={false}
+          disabled={pending || leavingLastAdmin || role === person.role}
+          onClick={() => setAskedFor(role)}
+        >
+          {role === person.role ? "Role unchanged" : `Make ${ROLE_LABELS[role].toLowerCase()}`}
+        </Button>
+      )}
     </form>
   );
 }

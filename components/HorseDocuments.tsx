@@ -40,7 +40,7 @@ export function DocumentUploadForm({ horseId }: { horseId: string }) {
 
       <FormFeedback error={state.error} message={state.message} />
 
-      <Button type="submit" variant="primary" block disabled={pending} icon="plus">
+      <Button type="submit" variant="secondary" block disabled={pending} icon="plus">
         {pending ? "Uploading…" : "Upload"}
       </Button>
     </form>

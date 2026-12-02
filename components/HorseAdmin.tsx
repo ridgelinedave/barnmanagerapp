@@ -278,7 +278,7 @@ export function AssignRiderForm({
 
       <Feedback state={state} />
 
-      <Button type="submit" variant="primary" block disabled={pending}>
+      <Button type="submit" variant="secondary" block disabled={pending}>
         {pending ? "Assigning…" : "Assign rider"}
       </Button>
     </form>

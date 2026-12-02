@@ -90,7 +90,6 @@ export default async function BlanketingPage() {
               <SheetTrigger
                 label="Add plan"
                 title={`${horse.name} — blanket and fly`}
-                variant="primary"
               >
                 <BlanketPlanForm horseId={horse.id} plan={null} />
               </SheetTrigger>
