@@ -32,7 +32,7 @@ export function projectRef(value) {
   );
 }
 
-function readEnvFile(name) {
+export function readEnvFile(name) {
   const text = readFileSync(join(root, name), "utf8");
   const out = {};
   for (const line of text.split(/\r?\n/)) {
