@@ -42,7 +42,7 @@ import pg from "pg";
 const connectionString = process.env.SUPABASE_DB_URL;
 
 if (!connectionString) {
-  console.error("SUPABASE_DB_URL is not set. Run via `npm run db:advisor` (loads .env.local).");
+  console.error("SUPABASE_DB_URL is not set. Run via `npm run db:advisor` (test, .env.test.local) or `npm run db:advisor:prod` (production, .env.local).");
   process.exit(1);
 }
 

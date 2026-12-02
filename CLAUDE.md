@@ -105,6 +105,26 @@ correction is a new adjusting row referencing the original, and the original
 stays. See `punches`. Adding an update path later silently turns an audit trail
 into a spreadsheet.
 
+### Two databases: production is never seeded or gated (2026-12-02)
+
+There are two Supabase projects. **Production** (`.env.local`) is the barn's
+live database: real clients, real money. **monarch-test** (`.env.test.local`)
+is where every fixture, seed, demo row and test run lives. Both files are
+gitignored (`.env*`); never print a value from either.
+
+- **Production is never seeded, never gated, never used for fixtures, demo
+  data or test runs again.** `db:seed`, `demo:seed` and `test:policies` call
+  `refuseProduction()` (`scripts/lib/db-target.mjs`) and exit with a clear
+  message if their target is the production project — or if they cannot tell.
+- `db:seed`, `db:gate`, `test:policies`, `demo:seed`, `db:apply`, `db:verify`,
+  `db:advisor` and `db:probe` load `.env.test.local`. The production
+  variants are explicit: `db:apply:prod`, `db:verify:prod`, `db:advisor:prod`.
+- `npm run dev:test` runs the app on :3230 against monarch-test (browser
+  checks that sign in as a fixture user run against this, never production).
+- **A migration goes to monarch-test first** (`db:apply`), passes the full
+  gate there, and only then is applied to production (`db:apply:prod`),
+  followed by `db:advisor:prod`.
+
 ### Testing
 
 **A positive control before every deny test.** Prove the thing being attacked
@@ -118,7 +138,8 @@ there" is worthless.
 never absolute counts of things a previous run may have created. The suite must
 pass twice in a row with no re-seed.
 
-**The green gate.** After every applied migration:
+**The green gate.** After every migration applied to monarch-test (never
+production — see "Two databases"):
 
 ```bash
 npm run db:gate    # seed → test:policies → test:policies (no re-seed) → db:advisor
@@ -145,7 +166,8 @@ look at Dashboard → Advisors before a launch.
 
 ### Migrations
 
-Applied with `npm run db:apply -- <file>` over `SUPABASE_DB_URL` (the Supabase
+Applied to monarch-test with `npm run db:apply -- <file>`, gated there, then
+to production with `npm run db:apply:prod -- <file>` — both over `SUPABASE_DB_URL` (the Supabase
 **session pooler** — the direct `db.<ref>.supabase.co` host is IPv6-only and
 will not resolve on an IPv4 network).
 
@@ -308,12 +330,17 @@ in this app. Accessibility outranks the design system.
 |---|---|
 | `npm run dev` | Local dev server |
 | `npm run verify` | typecheck → lint → build → service-key leak check |
-| `npm run db:apply -- <file>` | Apply a migration over the pooler |
-| `npm run db:verify` | Introspect the live schema (RLS, policies, grants) |
-| `npm run db:seed` | Test fixtures — resets the fixtures' ledger rows and generated notifications, never anyone else's |
+| `npm run db:apply -- <file>` | Apply a migration to monarch-test (`--all` for every file, in order) |
+| `npm run db:apply:prod -- <file>` | Apply a migration to PRODUCTION — only after it passed the gate on monarch-test |
+| `npm run db:verify` | Introspect monarch-test's schema (RLS, policies, grants); `db:verify:prod` for production |
+| `npm run db:seed` | Test fixtures on monarch-test — resets the fixtures' ledger rows and generated notifications, never anyone else's. Refuses production |
 | `npm run test:policies` | The RLS suite (1257 assertions) |
-| `npm run db:gate` | The green gate: seed → test:policies → test:policies (no re-seed) → db:advisor |
-| `npm run db:advisor` | Supabase Security Advisor lints (splinter) against the live schema |
+| `npm run db:gate` | The green gate, on monarch-test: seed → test:policies → test:policies (no re-seed) → db:advisor. Refuses production |
+| `npm run db:advisor:prod` / `db:verify:prod` | The read-only Advisor lints / schema introspection against production |
+| `npm run dev:test` | The app on :3230 against monarch-test |
+| `npm run check:tables` | Static guard: no positioned `<tr>` or stretched link in a table (in `verify`) |
+| `npm run test:tables` | WebKit: first, middle and last row of every linked table open their own record (needs a running app; `TABLES_BASE_URL`) |
+| `npm run db:advisor` | Supabase Security Advisor lints (splinter) against monarch-test; `db:advisor:prod` for production |
 | `npm run test:pdf` | Signed-form PDF rendering tests |
 | `npm run test:ical` | iCal feed tests |
 | `npm run test:invites` | Invite token and claim tests |

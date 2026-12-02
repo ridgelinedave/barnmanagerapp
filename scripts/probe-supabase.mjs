@@ -17,7 +17,7 @@ if (!url || !anonKey || !secretKey) {
   process.exit(1);
 }
 
-console.log(`Project: ${url}\n`);
+console.log("Probing the project in the loaded env file (URL not printed)\n");
 
 const admin = createClient(url, secretKey, {
   auth: { autoRefreshToken: false, persistSession: false },

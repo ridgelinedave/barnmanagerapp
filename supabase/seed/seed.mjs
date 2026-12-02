@@ -24,6 +24,10 @@ import { randomBytes } from "node:crypto";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { refuseProduction } from "../../scripts/lib/db-target.mjs";
+
+// The seed makes logins (one an ADMIN) and resets ledger rows: never production.
+refuseProduction("db:seed");
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -136,7 +140,7 @@ async function upsertAuthUser({ email, fullName }) {
 }
 
 async function main() {
-  console.log(`Seeding ${SUPABASE_URL}\n`);
+  console.log("Seeding the test project\n"); // never print a URL or key
 
   // --- levels -----------------------------------------------------------------
   const { data: levels, error: levelsError } = await supabase

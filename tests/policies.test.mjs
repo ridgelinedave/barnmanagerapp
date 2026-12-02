@@ -28,6 +28,10 @@ import pg from "pg";
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { refuseProduction } from "../scripts/lib/db-target.mjs";
+
+// The suite writes, changes and deletes rows as every role: never production.
+refuseProduction("test:policies");
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -311,7 +315,7 @@ async function assertCannotSee(name, client, table, id) {
 
 // -----------------------------------------------------------------------------
 async function main() {
-  console.log(`Policy tests against ${SUPABASE_URL}\n`);
+  console.log("Policy tests against the test project\n"); // never print a URL or key
 
   const anon = await clientFor("anon");
   const admin = await clientFor("admin");

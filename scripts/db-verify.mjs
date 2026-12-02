@@ -16,7 +16,7 @@ import pg from "pg";
 const connectionString = process.env.SUPABASE_DB_URL;
 
 if (!connectionString) {
-  console.error("SUPABASE_DB_URL is not set. Run via `npm run db:verify` (loads .env.local).");
+  console.error("SUPABASE_DB_URL is not set. Run via `npm run db:verify` (test, .env.test.local) or `npm run db:verify:prod` (production, .env.local).");
   process.exit(1);
 }
 
@@ -170,7 +170,7 @@ try {
   await client.connect();
 } catch (error) {
   console.error("✗ Could not connect to the database.\n");
-  console.error(`  host: ${redact(connectionString).split("@")[1] ?? "(unknown)"}`);
+  // The host carries the project ref: never printed (an env value).
   console.error(`  code: ${error.code ?? "(none)"}`);
   console.error(`  message: ${redact(error.message)}`);
   const ipv6ish = ["ENETUNREACH", "EHOSTUNREACH", "ETIMEDOUT", "ENOTFOUND", "ECONNREFUSED"];

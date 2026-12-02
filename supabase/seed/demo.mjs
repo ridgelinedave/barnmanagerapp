@@ -19,6 +19,10 @@
  * To remove it all again:  npm run demo:seed -- --clean
  */
 import { createClient } from "@supabase/supabase-js";
+import { refuseProduction } from "../../scripts/lib/db-target.mjs";
+
+// Walkthrough data belongs in the test project, never the barn's live database.
+refuseProduction("demo:seed");
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -109,7 +113,7 @@ async function removeDemoData() {
 
 // ---------------------------------------------------------------------------
 async function main() {
-  console.log(`${clean ? "Removing" : "Seeding"} demo data on ${SUPABASE_URL}\n`);
+  console.log(`${clean ? "Removing" : "Seeding"} demo data on the test project\n`); // never print a URL or key
 
   if (clean) {
     await removeDemoData();
