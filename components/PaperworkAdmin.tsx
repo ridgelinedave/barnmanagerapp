@@ -3,7 +3,7 @@
 import { useActionState, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, buttonClass } from "@/components/ui/Button";
-import { CheckRow, Field, FormFeedback, Input, Select } from "@/components/ui/Field";
+import { CheckRow, Field, FormFeedback, Input, Select, Textarea } from "@/components/ui/Field";
 import { OverflowMenu } from "@/components/ui/OverflowMenu";
 import {
   issuePaperwork,
@@ -11,6 +11,7 @@ import {
   markSigned,
   sendWaiverReminder,
   resolveIntake,
+  setWaiverLink,
   setWaiverRequired,
   type PaperworkState,
 } from "@/app/(app)/manage/paperwork/actions";
@@ -107,6 +108,48 @@ export function WaiverRequiredForm({ required }: { required: boolean }) {
     <form action={action} className="flex flex-col gap-3">
       <CheckRow name="required" label="A client cannot book a rider with no signed waiver" defaultChecked={required} />
       <p className="text-caption text-muted">Off: the rider is only flagged. You can always book any rider yourself.</p>
+      <Button type="submit" variant="secondary" disabled={pending} className="self-start">
+        {pending ? "Saving" : "Save"}
+      </Button>
+      <FormFeedback error={state.error} message={state.message} />
+    </form>
+  );
+}
+
+/**
+ * The waiver setting: the signing link and the line a client reads before
+ * they leave for it. Controlled, so a refused link stays in the field next
+ * to its error instead of being reset away.
+ */
+export function WaiverLinkForm({ url, line }: { url: string; line: string }) {
+  const [state, action, pending] = useActionState(setWaiverLink, EMPTY);
+  const [urlValue, setUrlValue] = useState(url);
+  const [lineValue, setLineValue] = useState(line);
+  const id = useId();
+  return (
+    <form action={action} className="flex flex-col gap-3">
+      <Field label="Waiver link" htmlFor={`${id}-url`} hint="https:// only.">
+        <Input
+          id={`${id}-url`}
+          name="url"
+          type="url"
+          inputMode="url"
+          required
+          maxLength={2000}
+          value={urlValue}
+          onChange={(e) => setUrlValue(e.target.value)}
+        />
+      </Field>
+      <Field label="Shown to clients" htmlFor={`${id}-line`} hint="Clients read this before the link opens.">
+        <Textarea
+          id={`${id}-line`}
+          name="line"
+          required
+          maxLength={300}
+          value={lineValue}
+          onChange={(e) => setLineValue(e.target.value)}
+        />
+      </Field>
       <Button type="submit" variant="secondary" disabled={pending} className="self-start">
         {pending ? "Saving" : "Save"}
       </Button>

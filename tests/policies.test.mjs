@@ -7786,6 +7786,55 @@ async function main() {
         const { data: staffSees, error } = await staff.from("form_templates").select("id").eq("id", waiverId);
         check("staff read NO template", !error && (staffSees?.length ?? 0) === 0, `saw ${staffSees?.length}`);
       }
+      // The waiver setting (Paperwork screen): the admin changes the link and
+      // the line on the template; nobody else can, and http never lands.
+      {
+        const ORIGINAL = "https://example.com/policytest-waiver";
+        const read = async () =>
+          (await admin.from("form_templates").select("external_url, description").eq("id", waiverId).single()).data;
+        const update = (client, row) => client.from("form_templates").update(row).eq("id", waiverId).select("id");
+
+        const changed = await update(admin, { external_url: "https://example.com/policytest-waiver-2", description: "[policytest] line" });
+        const afterAdmin = await read();
+        check(
+          "control: the admin changes the waiver link and line",
+          !changed.error && changed.data?.length === 1 &&
+            afterAdmin?.external_url === "https://example.com/policytest-waiver-2" && afterAdmin?.description === "[policytest] line",
+          changed.error?.message ?? JSON.stringify(afterAdmin),
+        );
+        check(
+          "the admin's change to an http link is refused",
+          await refused(update(admin, { external_url: "http://example.com/policytest-waiver" })),
+        );
+        check(
+          "the admin's change to a link with a space is refused",
+          await refused(update(admin, { external_url: "https://example.com/a b" })),
+        );
+        check(
+          "the admin cannot clear the link",
+          await refused(update(admin, { external_url: null })),
+        );
+        check(
+          "a client cannot change the waiver link",
+          await refused(update(parent, { external_url: "https://evil.example.com/w", description: "x" })),
+        );
+        check(
+          "staff cannot change the waiver link",
+          await refused(update(staff, { external_url: "https://evil.example.com/w", description: "x" })),
+        );
+        check(
+          "anon cannot change the waiver link",
+          await refused(update(anon, { external_url: "https://evil.example.com/w", description: "x" })),
+        );
+        const unchanged = await read();
+        check(
+          "…and the link and line are exactly the admin's",
+          unchanged?.external_url === "https://example.com/policytest-waiver-2" && unchanged?.description === "[policytest] line",
+          JSON.stringify(unchanged),
+        );
+        const restored = await update(admin, { external_url: ORIGINAL, description: "" });
+        check("the admin puts the link back", !restored.error && restored.data?.length === 1, restored.error?.message);
+      }
 
       // --- emergency contacts (before the intake fills them) --------------------
       console.log("\nemergency_contacts");

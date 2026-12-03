@@ -335,9 +335,15 @@ export const barn = {
   /**
    * New student paperwork (the `studentPaperwork` flag).
    *
-   * The WAIVER is signed outside the app, at this link — Belle's own
-   * e-signature document. The app links to it and records that it was signed;
-   * the legal text is never copied into the app or the database.
+   * The WAIVER is signed outside the app — Belle's own e-signature document.
+   * The app links to it and records that it was signed; the legal text is
+   * never copied into the app or the database.
+   *
+   * `url` and `line` are FIRST DEFAULTS ONLY. The live values are the admin's
+   * Waiver setting on the Paperwork screen, stored on the waiver template
+   * (form_templates.external_url / .description). These seed that template
+   * the first time it is created, and fill the setting's fields until then.
+   * Changing them here does not change a barn that has already saved one.
    * `label` is what the form is called on a client's Forms screen.
    */
   paperwork: {
@@ -345,7 +351,7 @@ export const barn = {
       label: "Liability waiver",
       url: "https://esignatures.com/signl/2ea9e485-dfff-4c13-a2ff-ea5172fde6d1",
       /** What the client is told before they leave the app: who the provider
-          is and how it confirms them. A fact about THIS barn's provider. */
+          is and how it confirms them. First default; see above. */
       line: "Signed on eSignatures. It opens in a new tab and texts you a code to confirm it's you.",
     },
   },

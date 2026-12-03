@@ -15,10 +15,19 @@ import {
   MarkSignedForm,
   RiderMenu,
   SendReminderButton,
+  WaiverLinkForm,
   WaiverRequiredForm,
 } from "@/components/PaperworkAdmin";
 import { requireTab } from "@/lib/guard";
-import { allRiderPackets, issuedSteps, packetIssued, signedCopyUrl, waiverRequiredToBook, type PacketStep } from "@/lib/paperwork";
+import {
+  allRiderPackets,
+  issuedSteps,
+  packetIssued,
+  signedCopyUrl,
+  waiverRequiredToBook,
+  waiverSetting,
+  type PacketStep,
+} from "@/lib/paperwork";
 import { riderPhotoUrls } from "@/lib/media";
 import { barnToday, formatBarnDayLabel } from "@/lib/dates";
 import { featureEnabled } from "@/config/barn";
@@ -45,7 +54,7 @@ export default async function PaperworkPage({ searchParams }: { searchParams: Pr
   const complete = view === "complete";
   const today = barnToday();
 
-  const [packets, required] = await Promise.all([allRiderPackets(), waiverRequiredToBook()]);
+  const [packets, required, waiver] = await Promise.all([allRiderPackets(), waiverRequiredToBook(), waiverSetting()]);
   const issued = packets.filter(packetIssued);
   const notIssued = packets.filter((p) => !packetIssued(p));
 
@@ -168,6 +177,11 @@ export default async function PaperworkPage({ searchParams }: { searchParams: Pr
             />
           </section>
         )}
+
+        <section className="flex flex-col gap-3 rounded-card border border-rule bg-surface p-4 lg:max-w-xl">
+          <h2 className="font-display text-heading text-ink">Waiver</h2>
+          <WaiverLinkForm url={waiver.url} line={waiver.line} />
+        </section>
 
         <section className="flex flex-col gap-3 rounded-card border border-rule bg-surface p-4 lg:max-w-xl">
           <h2 className="font-display text-heading text-ink">Booking</h2>
