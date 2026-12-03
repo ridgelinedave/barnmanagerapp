@@ -346,7 +346,7 @@ in this app. Accessibility outranks the design system.
 | `npm run db:apply:prod -- <file>` | Apply a migration to PRODUCTION — only after it passed the gate on monarch-test |
 | `npm run db:verify` | Introspect monarch-test's schema (RLS, policies, grants); `db:verify:prod` for production |
 | `npm run db:seed` | Test fixtures on monarch-test — resets the fixtures' ledger rows and generated notifications, never anyone else's. Refuses production |
-| `npm run test:policies` | The RLS suite (1257 assertions) |
+| `npm run test:policies` | The RLS suite (1281 assertions) |
 | `npm run db:gate` | The green gate, on monarch-test: seed → test:policies → test:policies (no re-seed) → db:advisor. Refuses production |
 | `npm run db:advisor:prod` / `db:verify:prod` | The read-only Advisor lints / schema introspection against production |
 | `npm run dev:test` | The app on :3230 against monarch-test |
@@ -359,6 +359,7 @@ in this app. Accessibility outranks the design system.
 | `npm run test:invites` | Invite token and claim tests |
 | `npm run test:nav` | The sidebar and the navigation gate agree, for every role (in `verify`) |
 | `npm run test:stream` | Cloudflare Stream core: credentials never reach an error, ids are checked (in `verify`) |
+| `npm run test:waiver` | The waiver setting's link and line check: https only, no credentials (in `verify`) |
 | `node --env-file=.env.local scripts/learning-stream-seed.mjs` | Upload the launch learning videos to Stream (private, tus) and seed their module as a draft |
 | `node --env-file=.env.local scripts/learning-privacy-check.mjs` | Behavioural proof that learning video is private — run against a dev server |
 | `npm run demo:seed` | Walkthrough data (`-- --clean` to remove) |

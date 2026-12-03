@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getViewer } from "@/lib/session";
 import { featureEnabled } from "@/config/barn";
-import { SIGNED_FORMS_BUCKET, bulkMarkWaiverSigned, issuePacketTo, signedFormPath } from "@/lib/paperwork";
+import { SIGNED_FORMS_BUCKET, bulkMarkWaiverSigned, issuePacketTo, saveWaiverSetting, signedFormPath } from "@/lib/paperwork";
+import { checkWaiverLink } from "@/lib/waiver-link";
 import { barnToday } from "@/lib/dates";
 import type { FormSubmission } from "@/lib/types";
 
@@ -169,6 +170,26 @@ export async function setWaiverRequired(_prev: PaperworkState, formData: FormDat
   if (!data?.length) return fail("The setting could not be saved.");
 
   revalidate();
+  return ok("Saved.");
+}
+
+/**
+ * The waiver setting: where the waiver is signed (https only) and the line a
+ * client reads before they go there. Admin only, prep mode included, on the
+ * admin's own session — the row policy and 0033's https constraint decide
+ * again in the database.
+ */
+export async function setWaiverLink(_prev: PaperworkState, formData: FormData): Promise<PaperworkState> {
+  if (!(await requireAdmin())) return fail(DENIED);
+  const checked = checkWaiverLink(text(formData, "url"), text(formData, "line"));
+  if (!checked.ok) return fail(checked.error);
+
+  const supabase = await createClient();
+  const error = await saveWaiverSetting(supabase, checked.value.url, checked.value.line);
+  if (error) return fail(error);
+
+  revalidate();
+  revalidatePath("/more/paperwork", "layout");
   return ok("Saved.");
 }
 

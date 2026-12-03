@@ -58,7 +58,9 @@ export default async function RiderPaperworkPage({ params }: { params: Promise<{
       title: packet.waiver.template?.name ?? barn.paperwork.waiver.label,
       pending: "needed",
       doneLine: `Signed on ${doneOn(packet.waiver)}.`,
-      todoLine: barn.paperwork.waiver.line,
+      // The admin's waiver setting (the template's description); config is
+      // only the first default, for a waiver created before it was ever saved.
+      todoLine: packet.waiver.template?.description?.trim() || barn.paperwork.waiver.line,
       action: packet.waiver.template?.external_url
         ? { label: "Open and sign", href: packet.waiver.template.external_url, external: true }
         : undefined,

@@ -85,6 +85,9 @@ export async function ensurePacket(supabase: SupabaseClient): Promise<string | n
       name: barn.paperwork.waiver.label,
       kind: "external_signature",
       external_url: barn.paperwork.waiver.url,
+      // The provider line lives on the template from here on; the admin
+      // changes it, with the link, on the Paperwork screen.
+      description: barn.paperwork.waiver.line,
       applies_to: "rider",
       schema: [],
       required: true,
@@ -278,6 +281,69 @@ export async function waiverRequiredToBook(): Promise<boolean> {
   const supabase = await createClient();
   const { data } = await supabase.from("barn_settings").select("require_waiver_to_book").maybeSingle();
   return data?.require_waiver_to_book === true;
+}
+
+/**
+ * The waiver setting as it stands: the ACTIVE packet waiver's link and line,
+ * on the admin's session. Before the packet exists (nothing issued, nothing
+ * saved) it is config/barn.ts's first default, which is what ensurePacket()
+ * will create the template with.
+ */
+export async function waiverSetting(): Promise<{ url: string; line: string }> {
+  const fallback = { url: barn.paperwork.waiver.url, line: barn.paperwork.waiver.line };
+  if (!adminOn()) return fallback;
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("form_templates")
+    .select("external_url, description")
+    .eq("new_student_packet", true)
+    .eq("active", true)
+    .eq("kind", "external_signature")
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  if (!data) return fallback;
+  return {
+    url: (data.external_url as string | null) ?? fallback.url,
+    line: ((data.description as string | null) ?? "").trim() || fallback.line,
+  };
+}
+
+/**
+ * Save the waiver setting onto the active packet waiver. Before anything has
+ * been issued there is no waiver template yet, so it is created here with
+ * the saved values — the waiver only; the other two packet forms are still
+ * created by the first issue. Runs on the ADMIN's session: the
+ * "form_templates: admin update/insert" policies and the https check
+ * constraint in 0033 both apply. `url` and `line` must already have passed
+ * checkWaiverLink.
+ */
+export async function saveWaiverSetting(
+  supabase: SupabaseClient,
+  url: string,
+  line: string,
+): Promise<string | null> {
+  const { data, error } = await supabase
+    .from("form_templates")
+    .update({ external_url: url, description: line })
+    .eq("new_student_packet", true)
+    .eq("active", true)
+    .eq("kind", "external_signature")
+    .select("id");
+  if (error) return error.message;
+  if (data?.length) return null;
+
+  const { error: insertError } = await supabase.from("form_templates").insert({
+    name: barn.paperwork.waiver.label,
+    kind: "external_signature",
+    external_url: url,
+    description: line,
+    applies_to: "rider",
+    schema: [],
+    required: true,
+    new_student_packet: true,
+  });
+  return insertError?.message ?? null;
 }
 
 /* -------------------------------------------------------------------------- */
