@@ -136,6 +136,14 @@ gitignored (`.env*`); never print a value from either.
   ACL and the default privileges in `public`; `-- --apply` makes the test
   project match (it only ever reads production). A fresh test project needs
   `db:apply -- --all`, then `db:grants -- --apply`, before `db:seed`.
+- **The baseline grants migration stays pending (decided 2026-12-02).**
+  `supabase/pending/20260727000000_api_role_defaults.sql` writes production's
+  default privileges down. David audited and approved it as printed. It is
+  NOT applied to production or monarch-test (both already hold these
+  defaults; `db:verify` checks them). It is applied FIRST when the Demo Barn
+  Supabase project is created, before every other migration, and that setup
+  is its rehearsal: the full gate there with no `db:grants`. Changing its
+  statements voids the approval.
 
 ### Testing
 

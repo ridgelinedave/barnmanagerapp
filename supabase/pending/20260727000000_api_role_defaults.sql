@@ -1,8 +1,14 @@
 -- =============================================================================
 -- BASELINE — default privileges for the API roles in `public`
 --
--- PRINTED FOR AUDIT. NOT APPLIED ANYWHERE. Do not apply to production until
--- David has audited it (standing rule, 2026-12-02).
+-- AUDITED AND APPROVED AS PRINTED by David, 2026-12-02. NOT APPLIED ANYWHERE.
+-- It stays in supabase/pending/ and is NOT to be applied to production or to
+-- monarch-test (both already hold these defaults: production natively,
+-- monarch-test through db:grants). It is applied FIRST when the Demo Barn
+-- Supabase project is created, and that setup is its rehearsal (the steps
+-- under REHEARSAL below, on the Demo Barn project instead of a throwaway
+-- one). Any change to its STATEMENTS after 2026-12-02 voids the approval:
+-- print it for audit again.
 --
 -- WHY. Every migration in this repo was written against an older Supabase
 -- project, where Postgres default privileges grant each NEW table, sequence
@@ -41,34 +47,28 @@
 -- `for role postgres` sets the defaults for objects postgres creates, which is
 -- every object in supabase/migrations/.
 --
--- REHEARSAL (before production — a SCRATCH project, never monarch-test, never
+-- REHEARSAL (the Demo Barn project's setup — never monarch-test, never
 -- production):
---   1. Create a new, empty Supabase project. It is the newer kind, so it has
+--   1. Create the new, empty Supabase project. It is the newer kind, so it has
 --      none of these defaults — the case this file exists for.
---   2. Point a throwaway env file at it (SUPABASE_DB_URL = its session pooler,
---      plus its API URL and keys), e.g. .env.scratch.local; never print it.
---   3. Copy this file into supabase/migrations/ in a scratch checkout and run
---      db:apply -- --all against the scratch env. It must apply first.
---   4. db:verify on the scratch env: the "Default privileges in public" block
---      must show [x] for tables, sequences and functions.
---   5. db:seed, then test:policies twice, then db:advisor — the full gate —
---      WITHOUT running db:grants at any point. Green there is the proof that
---      the migrations alone now build a working database.
---   6. Optional: db:grants with the scratch env in place of .env.test.local
---      should report no difference from production.
---   7. Delete the scratch project.
---   No scratch project exists as of 2026-12-02; creating one needs David's
---   Supabase account.
+--   2. Point its own env file at it (SUPABASE_DB_URL = its session pooler,
+--      plus its API URL and keys); never print it.
+--   3. Apply THIS FILE FIRST, then every file in supabase/migrations/ in
+--      order. Do not move this file into supabase/migrations/ for that: it
+--      stays pending until David says otherwise.
+--   4. db:verify against the Demo Barn env: the "Default privileges in
+--      public" block must show [x] for tables, sequences and functions.
+--   5. The full gate there — seed, the policy suite twice, the Advisor —
+--      WITHOUT running db:grants at any point. Green is the proof that the
+--      migrations alone build a working database.
+--   6. Optional: db:grants with the Demo Barn env in place of
+--      .env.test.local should report no difference from production.
+--   Creating the project needs David's Supabase account.
 --
--- AFTER AUDIT (production):
---   1. git mv supabase/pending/20260727000000_api_role_defaults.sql supabase/migrations/
---   2. npm run db:apply -- supabase/migrations/20260727000000_api_role_defaults.sql   (monarch-test)
---   3. npm run db:gate
---   4. npm run db:apply:prod -- supabase/migrations/20260727000000_api_role_defaults.sql
---   5. npm run db:verify:prod and npm run db:advisor:prod
---   No suite changes: the RLS suite's function-exposure inventory reads only
---   `create function` statements, and this file has none. db:verify already
---   checks the result (the "Default privileges in public" block).
+-- PRODUCTION AND MONARCH-TEST: not applied, by decision (2026-12-02). Both
+-- already hold these defaults, and db:verify / db:verify:prod check them.
+-- No suite changes: the RLS suite's function-exposure inventory reads only
+-- `create function` statements, and this file has none.
 -- =============================================================================
 
 begin;
