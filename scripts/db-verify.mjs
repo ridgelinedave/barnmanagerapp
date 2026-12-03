@@ -105,6 +105,8 @@ const EXPECTED_TABLES = [
   "emergency_contacts",
   "handbook_sections",
   "barn_settings",
+  // 0034 — the horses an invite links a boarder to.
+  "invite_horses",
 ];
 
 /**
@@ -449,6 +451,37 @@ console.log("\nColumn grants on notifications (authenticated)");
     console.log("  [x] UPDATE granted on read_at only");
   } else {
     flag(`UPDATE granted on: ${cols.join(", ") || "(none)"} — expected read_at only.`);
+  }
+}
+
+// --- default privileges ------------------------------------------------------
+// What a NEW table, sequence or function in `public` gets when a migration
+// (run as postgres) creates it. Production's older Supabase project grants all
+// three API roles by default, and every migration's revokes assume it; a newer
+// project grants nothing, and the same migrations then leave tables unreachable
+// even by the service role. Baseline: supabase/pending/20260727000000_api_role_defaults.sql.
+// Expected = production as read on 2026-12-02 (pg_default_acl, role postgres).
+console.log("\nDefault privileges in public (role postgres)");
+{
+  const EXPECTED = { r: "arwdDxtm", S: "rwU", f: "X" };
+  const KIND = { r: "tables", S: "sequences", f: "functions" };
+  const { rows } = await client.query(
+    `select defaclobjtype t, defaclacl::text[] acl
+       from pg_default_acl
+      where defaclnamespace = 'public'::regnamespace and pg_get_userbyid(defaclrole) = 'postgres'`,
+  );
+  const byType = new Map(rows.map((r) => [r.t, r.acl ?? []]));
+  for (const [t, want] of Object.entries(EXPECTED)) {
+    const acl = byType.get(t) ?? [];
+    const missing = [];
+    for (const role of ["anon", "authenticated", "service_role"]) {
+      const entry = acl.find((a) => a.startsWith(`${role}=`));
+      const have = entry ? entry.slice(role.length + 1).split("/")[0].replace(/\*/g, "") : "";
+      const lacks = [...want].filter((ch) => !have.includes(ch)).join("");
+      if (lacks) missing.push(`${role} lacks ${lacks}`);
+    }
+    if (missing.length === 0) console.log(`  [x] ${KIND[t].padEnd(9)} ${want} to anon, authenticated, service_role`);
+    else flag(`default privileges on ${KIND[t]}: ${missing.join("; ")} — apply the api_role_defaults baseline.`);
   }
 }
 
