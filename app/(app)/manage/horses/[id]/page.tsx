@@ -4,7 +4,8 @@ import { PhotoUploadForm } from "@/components/PhotoUploadForm";
 import { uploadHorsePhoto } from "@/app/(app)/media-actions";
 import { TabPage } from "@/components/TabPage";
 import { AssignRiderForm, FeedPlanForm, HorseForm } from "@/components/HorseAdmin";
-import { Card, EmptyState, SectionHeader, Sunk } from "@/components/ui/primitives";
+import { Card, EmptyState, FactList, SectionHeader, Sunk } from "@/components/ui/primitives";
+import { formatBorn, formatHands, horseBuild } from "@/lib/horse-display";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDeleteForm } from "@/components/ConfirmDelete";
 import { SheetTrigger } from "@/components/ui/Sheet";
@@ -27,7 +28,7 @@ import { listTrainingLogs } from "@/lib/training";
 import { listHorseDocuments } from "@/lib/documents";
 import { barnToday } from "@/lib/dates";
 import { MEAL_LABELS } from "@/lib/types";
-import { featureEnabled } from "@/config/barn";
+import { barn, featureEnabled } from "@/config/barn";
 import { deleteHorse, retireFeedPlan, unassignRider } from "../actions";
 
 export const metadata = { title: "Horse" };
@@ -63,6 +64,20 @@ export default async function ManageHorsePage({
   const activePlans = plans.filter((p) => p.active);
   const retiredPlans = plans.filter((p) => !p.active);
 
+  // What the barn knows about the animal, on the page and not only inside
+  // "Edit details" (2026-12-06). A fact with no value is left out; Owner always
+  // has one, so the card is never empty.
+  const build = horseBuild(horse);
+  const facts: [string, string][] = [
+    horse.barn_name && horse.barn_name !== horse.name ? ["Barn name", horse.barn_name] : null,
+    build ? ["Color & sex", build] : null,
+    horse.height_hands === null ? null : ["Height", `${formatHands(horse.height_hands)}h`],
+    horse.breed ? ["Breed", horse.breed] : null,
+    horse.dob ? ["Born", formatBorn(horse.dob, barn.timezone)] : null,
+    ["Owner", horse.owner_family_id ? (families.get(horse.owner_family_id) ?? "Owned") : "Barn horse"],
+    horse.active ? null : ["Status", "Retired"],
+  ].filter((f): f is [string, string] => f !== null);
+
   return (
     <TabPage
       title={horse.name}
@@ -82,6 +97,15 @@ export default async function ManageHorsePage({
           />
         </section>
       )}
+
+      <Card className="p-4">
+        <FactList facts={facts} />
+        {horse.notes && (
+          <p className="mt-3 whitespace-pre-wrap border-t border-line pt-3 text-caption text-ink">
+            {horse.notes}
+          </p>
+        )}
+      </Card>
 
       <SheetTrigger label="Edit details" title={`Edit ${horse.name}`}>
         <HorseForm horse={horse} families={[...families].map(([fid, name]) => ({ id: fid, name }))} />
@@ -106,12 +130,18 @@ export default async function ManageHorsePage({
           </Card>
         ))}
 
-        <Card className="p-4">
-          <AssignRiderForm
-            horseId={horse.id}
-            riders={unassigned.map((r) => ({ id: r.id, name: r.name }))}
-          />
-        </Card>
+        {/* With no riders in the barn at all, the form's "every rider is
+            already assigned" would be false; say what is true instead. */}
+        {allRiders.length === 0 ? (
+          <EmptyState title="No riders yet" />
+        ) : (
+          <Card className="p-4">
+            <AssignRiderForm
+              horseId={horse.id}
+              riders={unassigned.map((r) => ({ id: r.id, name: r.name }))}
+            />
+          </Card>
+        )}
       </section>
 
       <section className="flex flex-col gap-3">

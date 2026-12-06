@@ -12,13 +12,8 @@ import { HORSE_SEX_LABELS, type FeedPlan, type Horse, type Meal } from "@/lib/ty
  * colour and sex identify the animal in front of you, breed is provenance.
  */
 export function horseSubtitle(horse: Horse): string | null {
-  // "Bay gelding" reads as one phrase, so colour and sex join without a dot.
-  const build = [horse.colour, horse.sex ? HORSE_SEX_LABELS[horse.sex].toLowerCase() : null]
-    .filter(Boolean)
-    .join(" ");
-
   const parts = [
-    build || null,
+    horseBuild(horse),
     horse.height_hands === null ? null : `${formatHands(horse.height_hands)}h`,
     horse.breed,
   ].filter(Boolean) as string[];
@@ -36,6 +31,27 @@ export function horseSubtitle(horse: Horse): string | null {
  */
 export function formatHands(hands: number): string {
   return Number.isInteger(hands) ? String(hands) : hands.toFixed(1);
+}
+
+/** "Bay gelding": colour and sex read as one phrase, so they join without a dot. */
+export function horseBuild(horse: Pick<Horse, "colour" | "sex">): string | null {
+  const build = [horse.colour, horse.sex ? HORSE_SEX_LABELS[horse.sex].toLowerCase() : null]
+    .filter(Boolean)
+    .join(" ");
+  return build || null;
+}
+
+/**
+ * A horse's birthday is asked about for the YEAR: "Apr 1, 2014". The weekday
+ * is noise, and formatBarnDayLabel drops the year entirely.
+ */
+export function formatBorn(dob: string, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(`${dob}T12:00:00Z`));
 }
 
 /**

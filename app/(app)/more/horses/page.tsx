@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { TabPage } from "@/components/TabPage";
 import { horsePhotoUrls } from "@/lib/media";
 import { StubScreen } from "@/components/StubScreen";
@@ -13,7 +14,8 @@ export const metadata = { title: "Horses" };
 /**
  * The horse directory, for whoever is looking.
  *
- * Staff and admin get every horse in full. A parent gets two lists that come
+ * Staff get every horse in full (the admin's list is /manage/horses, and this
+ * address redirects there). A parent gets two lists that come
  * from two different places in the database, and the split is not cosmetic:
  *
  *   "Your horses"          the horses table — full records, RLS-scoped to the
@@ -26,6 +28,9 @@ export const metadata = { title: "Horses" };
  */
 export default async function HorseDirectoryPage() {
   const role = await currentRole();
+  // The admin has one horse list, Horses, which carries the same photos and
+  // can edit (2026-12-06). Two screens both titled "Horses" was the confusion.
+  if (role === "admin") redirect("/manage/horses");
 
   if (!featureEnabled("horses")) {
     return (
@@ -79,8 +84,8 @@ export default async function HorseDirectoryPage() {
   const photos = await horsePhotoUrls(horses);
   const inWork = horses.filter((h) => h.active);
   const retired = horses.filter((h) => !h.active);
-  const detailHref = (id: string) =>
-    role === "admin" ? `/manage/horses/${id}` : `/more/horses/${id}`;
+  // Staff only by here: the admin was sent to /manage/horses above.
+  const detailHref = (id: string) => `/more/horses/${id}`;
 
   return (
     <TabPage density="tight" title="Horses" back="/more">

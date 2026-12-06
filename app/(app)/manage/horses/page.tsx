@@ -17,7 +17,8 @@ import {
 import { SheetTrigger } from "@/components/ui/Sheet";
 import { requireTab } from "@/lib/guard";
 import { familyNames, listHorses } from "@/lib/horses";
-import { formatHands } from "@/lib/horse-display";
+import { formatHands, horseBuild } from "@/lib/horse-display";
+import { Avatar } from "@/components/ui/ListRow";
 import { featureEnabled } from "@/config/barn";
 import type { Horse } from "@/lib/types";
 
@@ -36,11 +37,14 @@ function HorseTable({
   caption,
   horses,
   ownerLabel,
+  photos,
   sort,
 }: {
   caption: string;
   horses: Horse[];
   ownerLabel: (familyId: string | null) => string;
+  /** Signed photo URLs by horse id. People know these animals by sight. */
+  photos: Map<string, string>;
   sort: SortState;
 }) {
   const rows: Row[] = horses.map((horse) => ({
@@ -50,15 +54,21 @@ function HorseTable({
     sort: {
       name: horse.name,
       barn: horse.barn_name,
-      colour: [horse.colour, horse.sex].filter(Boolean).join(" "),
+      colour: horseBuild(horse),
       height: horse.height_hands,
       breed: horse.breed,
       owner: ownerLabel(horse.owner_family_id),
     },
     cells: {
-      name: horse.name,
+      // The face inside the row's one link; nothing positioned (WebKit, see DataTable).
+      name: (
+        <span className="inline-flex items-center gap-2.5 align-middle">
+          <Avatar name={horse.name} src={photos.get(horse.id)} size="xs" />
+          {horse.name}
+        </span>
+      ),
       barn: horse.barn_name ?? "—",
-      colour: [horse.colour, horse.sex].filter(Boolean).join(" ") || "—",
+      colour: horseBuild(horse) ?? "—",
       height: horse.height_hands === null ? "—" : formatHands(horse.height_hands),
       breed: horse.breed ?? "—",
       owner: ownerLabel(horse.owner_family_id),
@@ -148,7 +158,7 @@ export default async function ManageHorsesPage({
               ))}
             </div>
             <div className={DESKTOP_ONLY}>
-              <HorseTable caption="Horses in work" horses={inWork} ownerLabel={ownerLabel} sort={sort} />
+              <HorseTable caption="Horses in work" horses={inWork} ownerLabel={ownerLabel} photos={photos} sort={sort} />
             </div>
           </>
         )}
@@ -169,7 +179,7 @@ export default async function ManageHorsesPage({
             ))}
           </div>
           <div className={DESKTOP_ONLY}>
-            <HorseTable caption="Retired horses" horses={retired} ownerLabel={ownerLabel} sort={sort} />
+            <HorseTable caption="Retired horses" horses={retired} ownerLabel={ownerLabel} photos={photos} sort={sort} />
           </div>
         </section>
       )}
