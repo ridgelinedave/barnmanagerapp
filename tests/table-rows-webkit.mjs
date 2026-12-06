@@ -26,7 +26,9 @@ const fx = JSON.parse(readFileSync(new URL("../supabase/seed/seed-output.json", 
 /** Every screen whose DataTable rows carry an href. Add a screen here when you give a table row links. */
 const TABLES = [
   { path: "/manage/horses", opens: /^\/manage\/horses\/[0-9a-f-]{36}$/ },
-  { path: "/manage/care", opens: /^\/manage\/horses\/[0-9a-f-]{36}$/ },
+  // A row here is a due EVENT, and it opens the horse: two events on one horse
+  // are two rows with the same link. That is right, not a bug.
+  { path: "/manage/care", opens: /^\/manage\/horses\/[0-9a-f-]{36}$/, repeats: true },
 ];
 
 let passed = 0;
@@ -52,7 +54,18 @@ const browser = await webkit.launch();
 try {
   console.log(`WebKit ${browser.version()} against ${BASE}`);
   const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
-  await page.goto(`${BASE}/sign-in`);
+  await page.goto(`${BASE}/sign-in`, { waitUntil: "networkidle" });
+  // WebKit under `next dev` drops what is typed before React hydrates the form
+  // (the sign-in then fails with "missing email or phone"). Wait for React's
+  // props on the submit button before filling anything.
+  await page.waitForFunction(
+    () => {
+      const b = document.querySelector('button[type="submit"]');
+      return Boolean(b && Object.keys(b).some((k) => k.startsWith("__reactProps")));
+    },
+    null,
+    { timeout: 60000 },
+  );
   await page.fill("#email", fx.users.admin.email);
   await page.fill("#password", fx.password);
   await page.click('button[type="submit"]');
@@ -74,7 +87,18 @@ try {
       skip(table.path, "no linked rows on screen to click — give it data and run again");
       continue;
     }
-    check(`${table.path}: every row links to a different record (${count} rows)`, new Set(hrefs).size === count && hrefs.every((h) => table.opens.test(h)), JSON.stringify(hrefs));
+    if (table.repeats) {
+      // The control the click checks need: some row other than the last opens a
+      // different record from the last, or "opened its own record" could not be
+      // told apart from the Safari bug ("every row opened the LAST record").
+      check(
+        `${table.path}: rows link to their records, and not every row to the last one (${count} rows, ${new Set(hrefs).size} records)`,
+        hrefs.every((h) => table.opens.test(h)) && hrefs.slice(0, -1).some((h) => h !== hrefs[count - 1]),
+        JSON.stringify(hrefs),
+      );
+    } else {
+      check(`${table.path}: every row links to a different record (${count} rows)`, new Set(hrefs).size === count && hrefs.every((h) => table.opens.test(h)), JSON.stringify(hrefs));
+    }
     if (count < 3) skip(`${table.path}: first, middle AND last`, `only ${count} row(s); testing those`);
 
     // One link per row, and it is the row's own.

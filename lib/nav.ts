@@ -483,12 +483,15 @@ export const SETTINGS_YOURS_GROUP: DestinationGroup = {
       roles: ["parent"],
       ownersOnly: true,
     },
+    // Staff only (2026-12-06). The admin's horse list is Horses (/manage/horses),
+    // and /more/horses redirects an admin there: two sidebar rows that both
+    // opened a screen titled "Horses" made the horses hard to find.
     {
       flag: "horses",
       href: "/more/horses",
       title: "Horse directory",
       icon: "horse",
-      roles: BARN_SIDE,
+      roles: ["staff"],
     },
     {
       flag: "forms",

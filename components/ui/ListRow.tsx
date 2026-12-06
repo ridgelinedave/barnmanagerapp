@@ -65,11 +65,11 @@ export function Avatar({
 }: {
   name: string;
   src?: string | null;
-  size?: "sm" | "row" | "md" | "lg";
+  size?: "xs" | "sm" | "row" | "md" | "lg";
 }) {
-  // `row` is the 40px face on a Home panel row.
-  const sizes = { sm: "size-9", row: "size-10", md: "size-11", lg: "size-14" } as const;
-  const text = { sm: "text-label", row: "text-heading", md: "text-heading", lg: "text-title" } as const;
+  // `row` is the 40px face on a Home panel row; `xs` (28px) fits a 40px table row.
+  const sizes = { xs: "size-7", sm: "size-9", row: "size-10", md: "size-11", lg: "size-14" } as const;
+  const text = { xs: "text-micro", sm: "text-label", row: "text-heading", md: "text-heading", lg: "text-title" } as const;
 
   const initials = (
     <span

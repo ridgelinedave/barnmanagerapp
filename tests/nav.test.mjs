@@ -249,7 +249,6 @@ for (const role of ROLES) {
     ["/barn/water", "/barn/water"],
     ["/barn", "/barn"],
     ["/more", "/more"],
-    ["/more/horses/abc-123", "/more/horses"],
     ["/manage/announcements/new", "/manage/announcements"],
     ["/notifications", null],
   ]) {
@@ -279,6 +278,24 @@ console.log("\nhorse screens follow the horse (2026-12-02)\n");
   for (const role of ["staff", "admin"]) {
     const hrefs = sidebarHrefs(sidebarFor(role, on, undefined, { ownsHorse: false }));
     check(`${role} keep Blanketing and Turnout whatever the flag says`, hrefs.includes("/barn/blanketing") && hrefs.includes("/barn/turnout"));
+  }
+}
+
+console.log("\none horse list per role (2026-12-06)\n");
+{
+  const on = () => true;
+  const admin = sidebarHrefs(sidebarFor("admin", on));
+  const staff = sidebarHrefs(sidebarFor("staff", on));
+  // Positive controls: the admin's own list is there, and staff keep the directory.
+  check("control: the admin is shown Horses (/manage/horses)", admin.includes("/manage/horses"));
+  check("control: staff are shown the Horse directory", staff.includes("/more/horses"));
+  check("the admin is NOT shown the Horse directory as well", !admin.includes("/more/horses"));
+  const rows = visibleEntries(SETTINGS_YOURS_GROUP, "admin", on);
+  check("…nor on the admin's More landing page", !rows.some((e) => e.href === "/more/horses"), rows.map((e) => e.title).join(", "));
+  // The redirect that replaces the row exists, in both directory pages.
+  for (const file of ["app/(app)/more/horses/page.tsx", "app/(app)/more/horses/[id]/page.tsx"]) {
+    const src = readFileSync(file, "utf8");
+    check(`${file} sends an admin to /manage/horses`, /role === "admin"\) redirect\(`?["'`]?\/manage\/horses/.test(src));
   }
 }
 

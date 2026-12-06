@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { horsePhotoUrls } from "@/lib/media";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { formatBorn } from "@/lib/horse-display";
 import { TabPage } from "@/components/TabPage";
 import { CareTimeline } from "@/components/CareTimeline";
 import { TrainingTimeline } from "@/components/TrainingTimeline";
@@ -54,6 +55,9 @@ export default async function HorseDetailPage({
   if (!featureEnabled("horses")) notFound();
 
   const { id } = await params;
+  // The admin has one horse page, the one they can edit (2026-12-06). Links
+  // that reach this address (Home, the calendar) land there.
+  if (role === "admin") redirect(`/manage/horses/${id}`);
   const horse = await getHorse(id);
   if (!horse) notFound();
 
@@ -76,16 +80,7 @@ export default async function HorseDetailPage({
   const due = upcoming(care);
   const today = barnToday();
 
-  // A horse's birthday is asked about for the YEAR — the weekday is noise, and
-  // formatBarnDayLabel drops the year entirely, which would leave "Wed, Apr 1".
-  const born = horse.dob
-    ? new Intl.DateTimeFormat("en-US", {
-        timeZone: barn.timezone,
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      }).format(new Date(`${horse.dob}T12:00:00Z`))
-    : null;
+  const born = horse.dob ? formatBorn(horse.dob, barn.timezone) : null;
 
   const facts: [string, string][] = [
     horse.breed ? ["Breed", horse.breed] : null,
