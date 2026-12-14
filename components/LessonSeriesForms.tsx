@@ -9,6 +9,8 @@ import {
   setOccurrenceHorse,
   type SeriesState,
 } from "@/app/(app)/schedule/series-actions";
+import { OffLevelConfirm, PickerReason, RiderSelect, pickerHasRows, useRiderChoice } from "@/components/RiderPicker";
+import type { RiderPicker } from "@/lib/rider-picker";
 
 const EMPTY: SeriesState = { error: null, message: null };
 type Option = { id: string; name: string };
@@ -58,37 +60,31 @@ export function OccurrenceHorseForm({
 /** Enrol a rider in a weekly slot: weekly, every two weeks, or every N. */
 export function EnrolForm({
   templateId,
-  riders,
+  picker,
   horses,
   today,
 }: {
   templateId: string;
-  /** Already filtered: active, at the slot's level when it has one. */
-  riders: Option[];
+  /** lib/rider-picker.ts: the slot's level first, then Other levels; says why when nobody fits. */
+  picker: RiderPicker;
   horses: Option[];
   today: string;
 }) {
   const [state, action, pending] = useActionState(createEnrolment, EMPTY);
   const [cadence, setCadence] = useState("1");
   const id = useId();
+  // Cleared after a success only: after an error the choice stays, to fix or retry.
+  const choice = useRiderChoice(picker, state.message ? state : null);
 
-  if (riders.length === 0) return <p className="text-caption text-muted">No eligible riders.</p>;
+  if (!pickerHasRows(picker)) return <PickerReason picker={picker} />;
 
   return (
     <form action={action} className="flex flex-col gap-4">
       <input type="hidden" name="template_id" value={templateId} />
 
+      <PickerReason picker={picker} />
       <Field label="Rider" htmlFor={`${id}-rider`}>
-        <Select id={`${id}-rider`} name="rider_id" required defaultValue="">
-          <option value="" disabled>
-            Choose a rider
-          </option>
-          {riders.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.name}
-            </option>
-          ))}
-        </Select>
+        <RiderSelect id={`${id}-rider`} picker={picker} value={choice.value} onChange={choice.setValue} />
       </Field>
 
       <fieldset className="flex flex-col gap-2">
@@ -143,9 +139,19 @@ export function EnrolForm({
         </Select>
       </Field>
 
-      <Button type="submit" variant="primary" block disabled={pending}>
-        {pending ? "Enrolling" : "Enroll"}
-      </Button>
+      {choice.offLevel && picker.lessonLevel ? (
+        <OffLevelConfirm
+          option={choice.offLevel}
+          lessonLevel={picker.lessonLevel}
+          submitLabel="Enroll anyway"
+          pending={pending}
+          onChooseAnother={choice.reset}
+        />
+      ) : (
+        <Button type="submit" variant="primary" block disabled={pending}>
+          {pending ? "Enrolling" : "Enroll"}
+        </Button>
+      )}
       <FormFeedback error={state.error} message={state.message} />
     </form>
   );

@@ -10,7 +10,8 @@ import { listHorses } from "@/lib/horses";
 import { barnToday } from "@/lib/dates";
 import { SheetTrigger } from "@/components/ui/Sheet";
 import { requireTab } from "@/lib/guard";
-import { listLessonTemplates, listLevels, listOpenEnrolments, listVisibleRiders } from "@/lib/lessons";
+import { listLessonTemplates, listLevels, listOpenEnrolments, listPickerRiders, listVisibleRiders } from "@/lib/lessons";
+import { riderPicker } from "@/lib/rider-picker";
 import { listAssignableProfiles, nameMap } from "@/lib/tasks";
 import { formatTime, WEEKDAY_NAMES } from "@/lib/dates";
 import { deleteLessonTemplate, setTemplateActive } from "@/app/(app)/manage/lesson-templates/actions";
@@ -33,6 +34,8 @@ export async function StudentsView() {
     series ? listVisibleRiders() : Promise.resolve([]),
     series ? listHorses() : Promise.resolve([]),
   ]);
+  // The rider picker (lib/rider-picker.ts) needs every rider and their client's status.
+  const pickerRiders = series ? await listPickerRiders() : [];
   const riderName = new Map(riders.map((r) => [r.id, r.name]));
   const horseName = new Map(horses.map((h) => [h.id, h.barn_name || h.name]));
   const horseOptions = horses
@@ -138,9 +141,18 @@ export async function StudentsView() {
                         templateId={template.id}
                         today={today}
                         horses={horseOptions}
-                        riders={riders
-                          .filter((r) => !template.level_id || r.level_id === template.level_id)
-                          .map((r) => ({ id: r.id, name: r.name }))}
+                        picker={riderPicker({
+                          riders: pickerRiders,
+                          lessonLevelId: template.level_id,
+                          levelNames,
+                          // Already in this series: enrolled on this slot with no end date.
+                          // One with an end date can be re-enrolled from after it.
+                          alreadyIn: new Set(
+                            enrolments
+                              .filter((e) => e.template_id === template.id && !e.ends_on)
+                              .map((e) => e.rider_id),
+                          ),
+                        })}
                       />
                     </SheetTrigger>
                   </div>

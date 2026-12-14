@@ -12,6 +12,8 @@ import {
 } from "@/app/(app)/schedule/actions";
 import type { BackfillOffer, EligibleRider } from "@/lib/types";
 import { NativeSelect } from "@/components/ui/Select";
+import { PickerReason } from "@/components/RiderPicker";
+import type { RiderPicker } from "@/lib/rider-picker";
 
 const EMPTY: ScheduleState = { error: null, message: null };
 
@@ -39,12 +41,15 @@ export function FillSlotForm({
   eligible,
   offers,
   riderNames,
+  picker,
 }: {
   instanceId: string;
   openSeats: number;
   eligible: EligibleRider[];
   offers: BackfillOffer[];
   riderNames: Map<string, string>;
+  /** Only for its reason, when nobody at the level can take the seat (lib/rider-picker.ts). */
+  picker: RiderPicker;
 }) {
   const [open, setOpen] = useState(false);
   const [offerState, offerAction, offerPending] = useActionState(sendOffers, EMPTY);
@@ -102,9 +107,16 @@ export function FillSlotForm({
       {open && (
         <Sunk className="flex flex-col gap-3">
           {eligible.length === 0 ? (
-            <p className="text-caption text-muted">
-              No eligible riders at this level.
-            </p>
+            // Offers go only to riders at the lesson's level (clients are never
+            // offered another level). To place someone from another level, the
+            // barn uses Add a rider on this lesson.
+            picker.reason ? (
+              <PickerReason picker={picker} />
+            ) : (
+              // The database's list and the picker's counts disagree (a row
+              // changed between the two reads): say the true part, plainly.
+              <p className="text-caption text-muted">Nobody at this lesson&apos;s level can take the seat.</p>
+            )
           ) : (
             <>
               <form action={offerAction} className="flex flex-col gap-2">

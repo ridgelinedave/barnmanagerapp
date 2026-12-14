@@ -20,6 +20,7 @@ import {
   listVisibleRiders,
   listOffers,
   listEligibleRiders,
+  listPickerRiders,
   listLevels,
 } from "@/lib/lessons";
 import { listAssignableProfiles, nameMap } from "@/lib/tasks";
@@ -28,6 +29,7 @@ import { WeekView, weekStart } from "@/components/WeekView";
 import { headers } from "next/headers";
 import { addBarnDays, barnToday, formatBarnDayLabel } from "@/lib/dates";
 import { featureEnabled } from "@/config/barn";
+import { riderPicker } from "@/lib/rider-picker";
 import { ridersWithoutWaiver } from "@/lib/paperwork";
 import type { Role } from "@/lib/types";
 import { cancelInstance, restoreInstance } from "./actions";
@@ -214,6 +216,20 @@ async function DayBody({ date, role }: { date: string; role: Role }) {
     ),
   );
 
+  // The barn's rider picker (lib/rider-picker.ts): every rider with their
+  // client's status, so a form can say WHY nobody fits, and offer other levels.
+  const pickerRiders = isAdmin ? await listPickerRiders() : [];
+  const levelNames = new Map(levels.map((l) => [l.id, l.name]));
+  const pickerFor = (instance: { id: string; level_id: string | null }, counts: (status: string) => boolean) =>
+    riderPicker({
+      riders: pickerRiders,
+      lessonLevelId: instance.level_id,
+      levelNames,
+      alreadyIn: new Set(
+        (bookingsByInstance.get(instance.id) ?? []).filter((b) => counts(b.status)).map((b) => b.rider_id),
+      ),
+    });
+
   const isToday = date === barnToday();
 
   return (
@@ -309,23 +325,16 @@ async function DayBody({ date, role }: { date: string; role: Role }) {
                     eligible={eligibleByInstance.get(instance.id) ?? []}
                     offers={offersByInstance.get(instance.id) ?? []}
                     riderNames={riderNames}
+                    // As eligible_backfill_riders counts it: a cancelled rider may retake the seat.
+                    picker={pickerFor(instance, (s) => s === "booked" || s === "backfilled")}
                   />
                 )}
                 {instance.status === "scheduled" && (
                   <BookRiderForm
                     instanceId={instance.id}
                     openSeats={instance.max_riders - takenSeats(instance.id)}
-                    riders={riders
-                      .filter(
-                        (r) =>
-                          r.active &&
-                          (!instance.level_id || r.level_id === instance.level_id) &&
-                          !(bookingsByInstance.get(instance.id) ?? []).some(
-                            (b) => b.rider_id === r.id && b.status !== "cancelled",
-                          ),
-                      )
-                      .map((r) => ({ id: r.id, name: r.name }))
-                      .sort((a, b) => a.name.localeCompare(b.name))}
+                    // As bookRider counts it: anyone not cancelled is already in.
+                    picker={pickerFor(instance, (s) => s !== "cancelled")}
                   />
                 )}
                 <form action={instance.status === "cancelled" ? restoreInstance : cancelInstance}>

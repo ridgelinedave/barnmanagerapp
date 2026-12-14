@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 import { Button } from "@/components/ui/Button";
-import { FormFeedback, Select } from "@/components/ui/Field";
+import { FormFeedback } from "@/components/ui/Field";
 import {
   generateInstances,
   bookRider,
@@ -10,6 +10,8 @@ import {
   type ScheduleState,
 } from "@/app/(app)/schedule/actions";
 import { NativeSelect } from "@/components/ui/Select";
+import { OffLevelConfirm, PickerReason, RiderSelect, pickerHasRows, useRiderChoice } from "@/components/RiderPicker";
+import type { RiderPicker } from "@/lib/rider-picker";
 
 const EMPTY: ScheduleState = { error: null, message: null };
 
@@ -47,22 +49,25 @@ export function GenerateInstancesButton() {
 /**
  * Add a rider to this lesson — on the lesson itself, admin only.
  *
- * The list holds only riders who could actually take the seat: active, at the
- * lesson's level when it has one, and not already in it. A full lesson says so
- * and offers nothing. The server action re-checks every one of these against
- * fresh rows, so this list is a convenience, never the rule.
+ * The picker (lib/rider-picker.ts) lists riders at the lesson's level first,
+ * then "Other levels", which asks once before adding; riders whose client is
+ * on a break or inactive are listed, marked, and cannot be chosen. When nobody
+ * at the level can be, it says why. A full lesson says so and offers nothing.
+ * The server action re-checks every rule against fresh rows, so the picker is
+ * a convenience, never the rule.
  */
 export function BookRiderForm({
   instanceId,
-  riders,
+  picker,
   openSeats,
 }: {
   instanceId: string;
-  /** Already filtered to riders eligible for this lesson. */
-  riders: Option[];
+  picker: RiderPicker;
   openSeats: number;
 }) {
   const [state, formAction, pending] = useActionState(bookRider, EMPTY);
+  // Cleared after a success only: after an error the choice stays, to fix or retry.
+  const choice = useRiderChoice(picker, state.message ? state : null);
   const id = `book-${instanceId}`;
 
   if (openSeats <= 0) {
@@ -78,24 +83,33 @@ export function BookRiderForm({
           {openSeats} {openSeats === 1 ? "seat" : "seats"} open
         </span>
       </label>
-      {riders.length === 0 ? (
-        <p className="text-caption text-muted">No eligible riders.</p>
-      ) : (
-        <div className="flex items-center gap-2">
-          <Select id={id} name="rider_id" required defaultValue="" className="min-w-0 flex-1">
-            <option value="" disabled>
-              Choose a rider
-            </option>
-            {riders.map((rider) => (
-              <option key={rider.id} value={rider.id}>
-                {rider.name}
-              </option>
-            ))}
-          </Select>
-          <Button type="submit" variant="secondary" arrow={false} disabled={pending}>
-            {pending ? "Adding" : "Add"}
-          </Button>
-        </div>
+      <PickerReason picker={picker} />
+      {pickerHasRows(picker) && (
+        <>
+          <div className="flex items-center gap-2">
+            <RiderSelect
+              id={id}
+              picker={picker}
+              value={choice.value}
+              onChange={choice.setValue}
+              className="min-w-0 flex-1"
+            />
+            {!choice.offLevel && (
+              <Button type="submit" variant="secondary" arrow={false} disabled={pending}>
+                {pending ? "Adding" : "Add"}
+              </Button>
+            )}
+          </div>
+          {choice.offLevel && picker.lessonLevel && (
+            <OffLevelConfirm
+              option={choice.offLevel}
+              lessonLevel={picker.lessonLevel}
+              submitLabel="Add anyway"
+              pending={pending}
+              onChooseAnother={choice.reset}
+            />
+          )}
+        </>
       )}
       <Feedback state={state} />
     </form>

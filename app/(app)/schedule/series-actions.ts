@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getViewer } from "@/lib/session";
 import { featureEnabled } from "@/config/barn";
 import { addBarnDays, barnToday } from "@/lib/dates";
+import { clientStatusProblem } from "@/lib/rider-picker";
 
 /**
  * Horse-per-occurrence and recurring enrolment. Migration 0025.
@@ -83,13 +84,33 @@ export async function createEnrolment(_prev: SeriesState, formData: FormData): P
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(starts)) return { error: "That start date does not look right.", message: null };
 
+  // A rider from another level only by answering the picker's question.
+  const levelOverride = formData.get("level_override") === "1";
+
   const supabase = await createClient();
-  const { data: template } = await supabase
-    .from("lesson_templates")
-    .select("weekday")
-    .eq("id", templateId)
-    .maybeSingle();
+  const [{ data: template }, { data: rider }, { data: open }] = await Promise.all([
+    supabase.from("lesson_templates").select("weekday, level_id").eq("id", templateId).maybeSingle(),
+    supabase.from("riders").select("name, active, level_id, families(status)").eq("id", riderId).maybeSingle(),
+    supabase
+      .from("lesson_enrolments")
+      .select("id")
+      .eq("template_id", templateId)
+      .eq("rider_id", riderId)
+      // Still running on the new start date. A series that ends before it does
+      // not count: re-enrolling after an end date is allowed.
+      .or(`ends_on.is.null,ends_on.gte.${starts}`)
+      .limit(1),
+  ]);
   if (!template) return { error: "That lesson slot could not be found.", message: null };
+  // The picker's hard rules, re-checked on fresh rows (2026-12-14).
+  if (!rider) return { error: "That rider could not be found.", message: null };
+  if (!rider.active) return { error: `${rider.name} is inactive.`, message: null };
+  const clientProblem = clientStatusProblem(rider.name, rider.families);
+  if (clientProblem) return { error: clientProblem, message: null };
+  if ((open ?? []).length > 0) return { error: `${rider.name} is already enrolled in this slot.`, message: null };
+  if (template.level_id && rider.level_id !== template.level_id && !levelOverride) {
+    return { error: `${rider.name} is not at this slot's level.`, message: null };
+  }
 
   // ISO weekday of `starts` (1 = Monday), at noon UTC so no zone moves the day.
   const isoDay = ((new Date(`${starts}T12:00:00Z`).getUTCDay() + 6) % 7) + 1;
