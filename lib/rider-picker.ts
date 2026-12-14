@@ -142,10 +142,12 @@ function why({
     };
   }
   // Those left all belong to a client on a break or inactive; they are listed, marked.
+  // "Other" only when some riders at the level are already in the lesson.
+  const every = waiting.length < here.length ? "Every other rider" : "Every rider";
   return {
     reason: lessonLevel
-      ? `Every other rider at ${lessonLevel} is with a client on a break or inactive.`
-      : "Every other rider is with a client on a break or inactive.",
+      ? `${every} at ${lessonLevel} is with a client on a break or inactive.`
+      : `${every} is with a client on a break or inactive.`,
     noRiders: false,
   };
 }
