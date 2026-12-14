@@ -1,5 +1,7 @@
 import "server-only";
 
+import type { PickerRider } from "@/lib/rider-picker";
+
 import { createClient } from "@/lib/supabase/server";
 import { supabaseConfigured } from "@/lib/env";
 import { featureEnabled } from "@/config/barn";
@@ -171,6 +173,35 @@ export async function listVisibleRiders(): Promise<Rider[]> {
 
   if (error) return [];
   return (data ?? []) as Rider[];
+}
+
+/**
+ * EVERY rider, active or not, with their client's status: what the barn's
+ * rider picker needs (lib/rider-picker.ts). The inactive ones are there for
+ * the counts — "No active riders" is not "No riders yet" — and are never
+ * offered. Admin screens only; RLS scopes anyone else anyway.
+ */
+export async function listPickerRiders(): Promise<PickerRider[]> {
+  if (!supabaseConfigured()) return [];
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("riders")
+    .select("id, name, level_id, active, families(status)")
+    .order("name", { ascending: true });
+
+  if (error) return [];
+  return (data ?? []).map((r) => {
+    const family = (Array.isArray(r.families) ? r.families[0] : r.families) as { status?: string } | null;
+    const status = family?.status;
+    return {
+      id: r.id as string,
+      name: r.name as string,
+      level_id: (r.level_id as string | null) ?? null,
+      active: Boolean(r.active),
+      client_status: status === "on_break" || status === "inactive" || status === "active" ? status : null,
+    };
+  });
 }
 
 /**

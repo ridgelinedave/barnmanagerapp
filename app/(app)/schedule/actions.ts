@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getViewer } from "@/lib/session";
 import { isLessonType } from "@/lib/types";
 import { addBarnDays, barnToday } from "@/lib/dates";
+import { clientStatusProblem } from "@/lib/rider-picker";
 
 /** Admin schedule actions. RLS is the gate; these produce readable errors. */
 export type ScheduleState = { error: string | null; message: string | null };
@@ -80,10 +81,14 @@ export async function bookRider(_prev: ScheduleState, formData: FormData): Promi
   const riderId = String(formData.get("rider_id") ?? "");
   if (!instanceId || !riderId) return { error: "Pick a rider.", message: null };
 
+  // The barn may put a rider from another level in a lesson, but only by
+  // answering the picker's question ("… Add anyway?"), which sends this.
+  const levelOverride = formData.get("level_override") === "1";
+
   const supabase = await createClient();
   const [{ data: instance }, { data: rider }, { data: seats }] = await Promise.all([
     supabase.from("lesson_instances").select("id, status, max_riders, level_id").eq("id", instanceId).maybeSingle(),
-    supabase.from("riders").select("id, name, active, level_id").eq("id", riderId).maybeSingle(),
+    supabase.from("riders").select("id, name, active, level_id, families(status)").eq("id", riderId).maybeSingle(),
     supabase.from("lesson_riders").select("id, rider_id, status").eq("instance_id", instanceId),
   ]);
 
@@ -91,7 +96,9 @@ export async function bookRider(_prev: ScheduleState, formData: FormData): Promi
   if (!rider) return { error: "That rider could not be found.", message: null };
   if (instance.status !== "scheduled") return { error: "That lesson is cancelled.", message: null };
   if (!rider.active) return { error: `${rider.name} is inactive.`, message: null };
-  if (instance.level_id && rider.level_id !== instance.level_id) {
+  const clientProblem = clientStatusProblem(rider.name, rider.families);
+  if (clientProblem) return { error: clientProblem, message: null };
+  if (instance.level_id && rider.level_id !== instance.level_id && !levelOverride) {
     return { error: `${rider.name} is not at this lesson's level.`, message: null };
   }
 
