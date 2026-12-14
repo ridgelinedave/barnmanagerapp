@@ -114,8 +114,14 @@ console.log("\nthe client's status is said, not hidden\n");
   const onlyBreak = pick([rider("bea", INTRO, { client_status: "on_break" })], INTRO);
   check(
     "only riders on a break at the level: they are listed AND the reason says why none can be chosen",
-    onlyBreak.matching.length === 1 && onlyBreak.reason === "Every other rider at Intro is with a client on a break or inactive.",
+    onlyBreak.matching.length === 1 && onlyBreak.reason === "Every rider at Intro is with a client on a break or inactive.",
     onlyBreak.reason,
+  );
+  const restOnBreak = pick([rider("ana", INTRO), rider("bea", INTRO, { client_status: "on_break" })], INTRO, ["ana"]);
+  check(
+    "one already in, the rest on a break: 'Every other rider at Intro is with a client on a break or inactive.'",
+    restOnBreak.reason === "Every other rider at Intro is with a client on a break or inactive.",
+    restOnBreak.reason,
   );
   const unknown = pick([rider("ana", INTRO, { client_status: null })], INTRO);
   check("an unknown client status is not a reason to refuse", unknown.matching[0]?.disabled === false);
