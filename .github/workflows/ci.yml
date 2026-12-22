@@ -40,33 +40,4 @@ jobs:
       - name: Service-key leak check
         run: npm run check:leak
 
-  policy-tests:
-    name: RLS policy tests
-    runs-on: ubuntu-latest
-    # Only runs where a Supabase project is configured. Add these repository
-    # secrets once Part 2 is done, then drop the `if:` guard.
-    if: ${{ vars.SUPABASE_CONFIGURED == 'true' }}
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - run: npm ci
-
-      - name: Write env
-        run: |
-          cat > .env.local <<'EOF'
-          NEXT_PUBLIC_SUPABASE_URL=${{ secrets.SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
-          SUPABASE_SERVICE_ROLE_KEY=${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          EOF
-
-      - name: Seed fixtures
-        run: npm run db:seed
-
-      - name: Policy tests
-        run: npm run test:policies
+# The policy suite needs a database: it runs in gate.yml, on monarch-test.

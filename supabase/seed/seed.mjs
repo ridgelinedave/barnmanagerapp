@@ -1014,8 +1014,8 @@ async function main() {
   writeFileSync(join(here, "seed-output.json"), `${JSON.stringify(output, null, 2)}\n`);
 
   console.log(`\n✓ Seed complete.`);
-  console.log(`  Fixture password: ${password}`);
-  console.log(`  Written to supabase/seed/seed-output.json (gitignored).`);
+  // Never print the password: this runs in GitHub Actions, whose logs others can read.
+  console.log(`  Fixture logins are in supabase/seed/seed-output.json (gitignored).`);
   console.log(`\n  Next: npm run test:policies`);
 }
 

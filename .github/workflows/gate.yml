@@ -1,0 +1,55 @@
+name: Gate
+
+# The green gate against monarch-test, twice a week: a regular test run, and
+# enough activity that Supabase doesn't pause the test project after a week
+# idle. A failed run (a paused project included) is emailed by GitHub to
+# whoever last changed the schedule below, if their notification settings have
+# Actions email on.
+#
+# Don't start a local `npm run db:gate` while this is running: both use the
+# same fixtures.
+on:
+  schedule:
+    # Mondays and Thursdays, 5:17am Eastern in summer and 4:17am in winter
+    # (cron is UTC). Off the hour, when GitHub's queue is shortest.
+    - cron: "17 9 * * 1,4"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: monarch-test
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    name: Gate on monarch-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # Before anything is installed or connected to. Refuses production, and
+      # masks the parts of the secrets that an error message could quote.
+      - name: Refuse production
+        run: node scripts/gate-target.mjs
+        env: &target
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.TEST_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.TEST_SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.TEST_SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_DB_URL: ${{ secrets.TEST_SUPABASE_DB_URL }}
+          SEED_TEST_PASSWORD: ${{ secrets.TEST_SEED_PASSWORD }}
+          PRODUCTION_SUPABASE_URL: ${{ vars.PRODUCTION_SUPABASE_URL }}
+
+      - run: npm ci
+
+      - name: Gate
+        run: npm run db:gate
+        env: *target
