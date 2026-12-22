@@ -361,6 +361,7 @@ in this app. Accessibility outranks the design system.
 | `npm run test:stream` | Cloudflare Stream core: credentials never reach an error, ids are checked (in `verify`) |
 | `npm run test:waiver` | The waiver setting's link and line check: https only, no credentials (in `verify`) |
 | `npm run test:picker` | The barn's rider picker: the reasons, Other levels, hard rules, client status (in `verify`) |
+| `npm run test:student` | "Add a student": the client and the rider together, or neither (in `verify`) |
 | `node --env-file=.env.local scripts/learning-stream-seed.mjs` | Upload the launch learning videos to Stream (private, tus) and seed their module as a draft |
 | `node --env-file=.env.local scripts/learning-privacy-check.mjs` | Behavioural proof that learning video is private — run against a dev server |
 | `npm run demo:seed` | Walkthrough data (`-- --clean` to remove) |

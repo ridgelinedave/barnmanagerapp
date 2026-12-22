@@ -7,6 +7,7 @@ import {
   createFamily,
   createLevel,
   createRider,
+  createStudent,
   moveLevel,
   togglePermission,
   updateFamily,
@@ -31,6 +32,7 @@ import {
   type Role,
 } from "@/lib/types";
 import type { TeamMember } from "@/lib/team";
+import type { ClientChoice } from "@/lib/add-student";
 
 const EMPTY: TeamState = { error: null, message: null };
 
@@ -327,6 +329,117 @@ export function FamilyForm({ family }: { family?: Family }) {
 
       <Button type="submit" variant="primary" block disabled={pending}>
         {pending ? "Saving…" : family ? "Save family" : "Add family"}
+      </Button>
+    </form>
+  );
+}
+
+const NEW_STUDENT = { client: "self" as ClientChoice, guardian: "", family: "", name: "", level: "", dob: "" };
+
+/**
+ * Add a student: who the client is, then the rider, in one step.
+ *
+ * Every field is controlled: React resets an uncontrolled form after ANY
+ * action, a refused one included, and a refusal must not cost what was typed.
+ */
+export function StudentForm({ families, levels }: { families: Family[]; levels: Level[] }) {
+  const [state, formAction, pending] = useActionState(createStudent, EMPTY);
+  const [values, setValues] = useState(NEW_STUDENT);
+  const [seen, setSeen] = useState(state);
+  if (state !== seen) {
+    setSeen(state);
+    if (state.message) setValues(NEW_STUDENT);
+  }
+  const id = useId();
+  const set = (key: keyof typeof NEW_STUDENT) => (event: { target: { value: string } }) =>
+    setValues((now) => ({ ...now, [key]: event.target.value }));
+
+  const choices: [ClientChoice, string][] = [
+    ["self", "The rider themselves"],
+    ["guardian", "A parent or guardian"],
+    ...(families.length > 0 ? ([["existing", "An existing client"]] as [ClientChoice, string][]) : []),
+  ];
+
+  return (
+    <form action={formAction} className="flex flex-col gap-4">
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1.5 text-label font-medium text-ink">Who is the client?</legend>
+        {choices.map(([value, label]) => (
+          <label
+            key={value}
+            className="flex min-h-12 items-center gap-3 rounded-control border border-line bg-surface px-3 text-body text-ink"
+          >
+            <input
+              type="radio"
+              name="client"
+              value={value}
+              checked={values.client === value}
+              onChange={set("client")}
+              className="size-5 shrink-0 accent-[var(--accent)]"
+            />
+            {label}
+          </label>
+        ))}
+      </fieldset>
+
+      {values.client === "guardian" && (
+        <Field label="Parent or guardian's name" htmlFor={`${id}-guardian`}>
+          <Input id={`${id}-guardian`} name="guardian_name" required value={values.guardian} onChange={set("guardian")} />
+        </Field>
+      )}
+
+      {values.client === "existing" && (
+        <Field label="Client" htmlFor={`${id}-family`}>
+          <Select id={`${id}-family`} name="family_id" required value={values.family} onChange={set("family")}>
+            <option value="" disabled>
+              Choose a client
+            </option>
+            {families.map((family) => (
+              <option key={family.id} value={family.id}>
+                {family.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
+
+      <Field label="Rider name" htmlFor={`${id}-name`}>
+        <Input id={`${id}-name`} name="name" required value={values.name} onChange={set("name")} />
+      </Field>
+
+      <Field
+        label="Level"
+        htmlFor={`${id}-level`}
+        optional
+        hint="Decides which lessons this rider can be offered when a seat opens up."
+      >
+        <Select id={`${id}-level`} name="level_id" value={values.level} onChange={set("level")}>
+          <option value="">Not set yet</option>
+          {levels.map((level) => (
+            <option key={level.id} value={level.id}>
+              {level.name}
+            </option>
+          ))}
+        </Select>
+      </Field>
+
+      <Field
+        label="Date of birth"
+        htmlFor={`${id}-dob`}
+        optional
+        hint="Sets the age group. Nothing shows an age group without it."
+      >
+        <Input id={`${id}-dob`} name="dob" type="date" value={values.dob} onChange={set("dob")} />
+      </Field>
+
+      {featureEnabled("studentPaperwork") && (
+        <CheckRow name="issue_paperwork" label="Issue new student paperwork" defaultChecked />
+      )}
+
+      <Feedback state={state} />
+
+      <Button type="submit" variant="primary" block disabled={pending}>
+        {pending ? "Saving…" : "Add student"}
       </Button>
     </form>
   );
