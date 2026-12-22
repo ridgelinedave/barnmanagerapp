@@ -99,6 +99,7 @@ export function AppHeader({
      */
     <header
       data-plane="deep"
+      data-header={variant}
       className={headerClass}
     >
       {/* lg:min-h-18 pins the row to one height on the desktop shell (72px +
@@ -168,7 +169,7 @@ export function AppHeader({
         {/* shrink-0 so a full-width control handed in as the action (a
             SheetTrigger) sizes to its label instead of eating the row. */}
         {action && <div className="flex shrink-0 items-center">{action}</div>}
-        {bell && <NotificationBell />}
+        {bell && <NotificationBell variant={board ? "board" : "header"} />}
       </div>
       {tabs && (
         <div className={`mx-auto hidden ${BUCKET_FRAME[layout]} lg:block`}>{tabs}</div>
