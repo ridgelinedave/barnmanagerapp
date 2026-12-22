@@ -162,6 +162,15 @@ Both suite runs must be **0 failed, 0 skipped**, and the advisor must report
 precisely so it cannot be mistaken for one. **Stop on red.** Do not build on a
 failing state; fix it or revert the slice.
 
+**The gate also runs on GitHub, Mondays and Thursdays before dawn**
+(`.github/workflows/gate.yml`), against monarch-test: a regular test run, and
+what keeps the free project from being paused after a week idle.
+`scripts/gate-target.mjs` runs first and refuses production, a missing value or
+two different projects; no production key is on GitHub. On a runner a skipped
+section fails the run. Its logs can be read by others, so nothing the gate runs
+may print a password, key or URL. Don't run a local gate at the same moment:
+they share the fixtures.
+
 `db:advisor` runs Supabase's own Security Advisor lints (from
 github.com/supabase/splinter) against the live schema, so "did you check the
 Advisor?" is answered by the gate rather than by memory. It covers DB-level
@@ -363,6 +372,7 @@ in this app. Accessibility outranks the design system.
 | `npm run test:picker` | The barn's rider picker: the reasons, Other levels, hard rules, client status (in `verify`) |
 | `npm run test:student` | "Add a student": the client and the rider together, or neither (in `verify`) |
 | `npm run test:lessons` | Lesson types: worded from `config/barn.ts`, and nothing offered that the database refuses (in `verify`) |
+| `npm run test:gate-target` | The scheduled gate refuses production, or anything it can't tell from production (in `verify`) |
 | `npm run test:feed` | The feed board's "Changed Tue": a replaced meal for three days, never a first plan (in `verify`) |
 | `node --env-file=.env.local scripts/learning-stream-seed.mjs` | Upload the launch learning videos to Stream (private, tus) and seed their module as a draft |
 | `node --env-file=.env.local scripts/learning-privacy-check.mjs` | Behavioural proof that learning video is private — run against a dev server |

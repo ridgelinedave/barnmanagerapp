@@ -8872,6 +8872,8 @@ async function main() {
       ? "All runnable policy assertions passed — but a section was SKIPPED, so this is not a full pass."
       : "All policy assertions passed.",
   );
+  // Nobody reads the summary of a green scheduled run, so there a skip is a failure.
+  if (skipped > 0 && process.env.CI) process.exit(1);
 }
 
 main().catch((error) => {
