@@ -354,7 +354,7 @@ in this app. Accessibility outranks the design system.
 | `npm run db:apply:prod -- <file>` | Apply a migration to PRODUCTION — only after it passed the gate on monarch-test |
 | `npm run db:verify` | Introspect monarch-test's schema (RLS, policies, grants); `db:verify:prod` for production |
 | `npm run db:seed` | Test fixtures on monarch-test — resets the fixtures' ledger rows and generated notifications, never anyone else's. Refuses production |
-| `npm run test:policies` | The RLS suite (1281 assertions) |
+| `npm run test:policies` | The RLS suite (1319 assertions) |
 | `npm run db:gate` | The green gate, on monarch-test: seed → test:policies → test:policies (no re-seed) → db:advisor. Refuses production |
 | `npm run db:advisor:prod` / `db:verify:prod` | The read-only Advisor lints / schema introspection against production |
 | `npm run dev:test` | The app on :3230 against monarch-test |
