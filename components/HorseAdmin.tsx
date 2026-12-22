@@ -2,7 +2,7 @@
 
 import { PhotoUpload } from "@/components/PhotoUpload";
 import { featureEnabled } from "@/config/barn";
-import { useActionState } from "react";
+import { useActionState, useId, useState } from "react";
 import {
   assignRider,
   createHorse,
@@ -11,7 +11,7 @@ import {
   type HorseAdminState,
 } from "@/app/(app)/manage/horses/actions";
 import { Button } from "@/components/ui/Button";
-import { FormFeedback } from "@/components/ui/Field";
+import { Field, FormFeedback, Input, Select, Textarea } from "@/components/ui/Field";
 import {
   HORSE_SEXES,
   HORSE_SEX_LABELS,
@@ -19,6 +19,7 @@ import {
   MEAL_LABELS,
   type FeedPlan,
   type Horse,
+  type Meal,
 } from "@/lib/types";
 import { NativeSelect } from "@/components/ui/Select";
 
@@ -286,74 +287,85 @@ export function AssignRiderForm({
 }
 
 /**
- * Set one meal's feed plan.
+ * One meal of the feed chart: add it, or edit the plan it has.
  *
- * Saving replaces whatever is currently active for that meal — the old plan is
- * retired, not deleted, so a feed change stays legible afterwards. Pre-filled
- * from the current plan so the common edit is "change one word and save".
+ * `plan` is the one being edited: its contents are filled in and its meal is
+ * fixed. Without it, `meals` are those with no plan yet — a meal that has one
+ * is changed with its own Edit, never overwritten from here.
+ *
+ * Controlled fields: React resets an uncontrolled form after any action, and a
+ * refused save must not cost what was typed.
  */
 export function FeedPlanForm({
   horseId,
-  current,
+  plan,
+  meals = MEALS,
 }: {
   horseId: string;
-  current: FeedPlan[];
+  plan?: FeedPlan;
+  meals?: readonly Meal[];
 }) {
   const [state, formAction, pending] = useActionState(saveFeedPlan, EMPTY);
-  const [first] = current;
+  const [values, setValues] = useState({
+    meal: plan?.meal ?? meals[0],
+    description: plan?.description ?? "",
+    supplements: plan?.supplements ?? "",
+    instructions: plan?.special_instructions ?? "",
+  });
+  const id = useId();
+  const set = (key: keyof typeof values) => (event: { target: { value: string } }) =>
+    setValues((now) => ({ ...now, [key]: event.target.value }));
 
   return (
     <form action={formAction} className="flex flex-col gap-3">
       <input type="hidden" name="horse_id" value={horseId} />
+      {plan ? (
+        <>
+          <input type="hidden" name="meal" value={plan.meal} />
+          <input type="hidden" name="replaces" value={plan.id} />
+        </>
+      ) : (
+        <Field label="Meal" htmlFor={`${id}-meal`}>
+          <Select id={`${id}-meal`} name="meal" value={values.meal} onChange={set("meal")}>
+            {meals.map((meal) => (
+              <option key={meal} value={meal}>
+                {MEAL_LABELS[meal]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
 
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="plan-meal" className="text-label font-medium text-ink">
-          Meal
-        </label>
-        <NativeSelect id="plan-meal" name="meal" defaultValue={first?.meal ?? "am"} className={FIELD}>
-          {MEALS.map((meal) => (
-            <option key={meal} value={meal}>
-              {MEAL_LABELS[meal]}
-            </option>
-          ))}
-        </NativeSelect>
-      </div>
-
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="plan-description" className="text-label font-medium text-ink">
-          Feed
-        </label>
-        <input
-          id="plan-description"
+      <Field label="Feed" htmlFor={`${id}-description`}>
+        <Input
+          id={`${id}-description`}
           name="description"
           required
           placeholder="2 scoops senior, 1 flake alfalfa"
-          className={FIELD}
+          value={values.description}
+          onChange={set("description")}
         />
-      </div>
+      </Field>
 
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="plan-supplements" className="text-label font-medium text-ink">
-          Supplements <span className="font-normal text-muted">(optional)</span>
-        </label>
-        <input id="plan-supplements" name="supplements" className={FIELD} />
-      </div>
+      <Field label="Supplements" htmlFor={`${id}-supplements`} optional>
+        <Input id={`${id}-supplements`} name="supplements" value={values.supplements} onChange={set("supplements")} />
+      </Field>
 
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="plan-instructions" className="text-label font-medium text-ink">
-          Special instructions <span className="font-normal text-muted">(optional)</span>
-        </label>
-        <textarea
-          id="plan-instructions"
+      <Field
+        label="Special instructions"
+        htmlFor={`${id}-instructions`}
+        optional
+        hint="This is the line that gets highlighted on the feed board."
+      >
+        <Textarea
+          id={`${id}-instructions`}
           name="special_instructions"
           rows={2}
           placeholder="Soak 10 minutes. Feed alone."
-          className="w-full rounded-control border border-line bg-surface p-3 text-body text-ink"
+          value={values.instructions}
+          onChange={set("instructions")}
         />
-        <p className="text-caption text-muted">
-          This is the line that gets highlighted on the feed board.
-        </p>
-      </div>
+      </Field>
 
       <Feedback state={state} />
 

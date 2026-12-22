@@ -27,7 +27,7 @@ import { listCareEvents, loggerNames } from "@/lib/care";
 import { listTrainingLogs } from "@/lib/training";
 import { listHorseDocuments } from "@/lib/documents";
 import { barnToday } from "@/lib/dates";
-import { MEAL_LABELS } from "@/lib/types";
+import { MEALS, MEAL_LABELS } from "@/lib/types";
 import { barn, featureEnabled } from "@/config/barn";
 import { deleteHorse, retireFeedPlan, unassignRider } from "../actions";
 
@@ -62,6 +62,7 @@ export default async function ManageHorsePage({
   const assigned = new Set(riders.map((r) => r.id));
   const unassigned = allRiders.filter((r) => !assigned.has(r.id));
   const activePlans = plans.filter((p) => p.active);
+  const openMeals = MEALS.filter((meal) => !activePlans.some((p) => p.meal === meal));
   const retiredPlans = plans.filter((p) => !p.active);
 
   // What the barn knows about the animal, on the page and not only inside
@@ -155,7 +156,9 @@ export default async function ManageHorsePage({
         )}
 
         {activePlans.map((plan) => (
-          <Card key={plan.id} className="p-4">
+          // Keyed by meal (one active plan each), not by plan: an edit makes a new
+          // plan, and the form must stay mounted to close and say it saved.
+          <Card key={plan.meal} className="p-4">
             <h3 className="font-display text-heading text-ink">{MEAL_LABELS[plan.meal]}</h3>
             <p className="mt-1 text-caption text-ink">{plan.description}</p>
             {plan.supplements && (
@@ -168,19 +171,27 @@ export default async function ManageHorsePage({
                 <p className="text-caption font-medium">{plan.special_instructions}</p>
               </Sunk>
             )}
-            <form action={retireFeedPlan} className="mt-3">
-              <input type="hidden" name="id" value={plan.id} />
-              <input type="hidden" name="horse_id" value={horse.id} />
-              <Button type="submit" variant="secondary" block>
-                Retire this meal
-              </Button>
-            </form>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <SheetTrigger label="Edit" title={`${MEAL_LABELS[plan.meal]} feed`} fresh>
+                <FeedPlanForm horseId={horse.id} plan={plan} />
+              </SheetTrigger>
+              <form action={retireFeedPlan}>
+                <input type="hidden" name="id" value={plan.id} />
+                <input type="hidden" name="horse_id" value={horse.id} />
+                <Button type="submit" variant="secondary" arrow={false}>
+                  Retire this meal
+                </Button>
+              </form>
+            </div>
           </Card>
         ))}
 
-        <SheetTrigger label="Add meal" title="Feed chart">
-          <FeedPlanForm horseId={horse.id} current={activePlans} />
-        </SheetTrigger>
+        {/* Only meals with no plan; one that has a plan is changed with its Edit. */}
+        {openMeals.length > 0 && (
+          <SheetTrigger label="Add meal" title="Feed chart" fresh>
+            <FeedPlanForm horseId={horse.id} meals={openMeals} />
+          </SheetTrigger>
+        )}
 
         {retiredPlans.length > 0 && (
           <details className="rounded-card border border-line bg-surface p-4">

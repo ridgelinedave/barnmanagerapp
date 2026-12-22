@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { buttonClass } from "@/components/ui/Button";
 
@@ -111,6 +111,7 @@ export function SheetTrigger({
   children,
   variant = "secondary",
   size = "default",
+  fresh = false,
 }: {
   label: string;
   title: string;
@@ -118,8 +119,15 @@ export function SheetTrigger({
   variant?: "primary" | "secondary";
   /** `sm`: a 32px inline control for a desktop table row. */
   size?: "default" | "sm";
+  /**
+   * Start the contents again on every opening. They stay mounted while closed,
+   * so without this an edit someone abandoned is still typed in next time.
+   * Reset on OPEN, not close: the form has to live long enough to say it saved.
+   */
+  fresh?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [openings, setOpenings] = useState(0);
   const close = useCallback(() => setOpen(false), []);
 
   // EXACTLY a Button (buttonClass), not its own look. It used to be a white,
@@ -136,13 +144,18 @@ export function SheetTrigger({
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setOpenings((n) => n + 1);
+          setOpen(true);
+        }}
         className={`whitespace-nowrap ${look}`}
       >
         {label}
       </button>
       <Sheet open={open} onClose={close} title={title}>
-        {typeof children === "function" ? children(close) : children}
+        <Fragment key={fresh ? openings : 0}>
+          {typeof children === "function" ? children(close) : children}
+        </Fragment>
       </Sheet>
     </>
   );

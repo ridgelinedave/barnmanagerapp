@@ -246,12 +246,13 @@ export async function unassignRider(formData: FormData): Promise<void> {
 }
 
 /**
- * Add or replace the plan for one meal.
+ * Add a meal's plan, or change the one it has.
  *
- * The table allows only ONE ACTIVE plan per horse per meal, so replacing means
- * retiring the current one rather than deleting it: the old chart stays
- * readable as history. Retire first, then insert — the other order trips the
- * unique index.
+ * A change SUPERSEDES: the old plan is kept as active=false so last month's
+ * chart stays legible. set_feed_plan() (0035) retires and creates in one
+ * transaction, so the meal is never without a plan and never has two.
+ * `replaces` is the plan the form was opened on, empty for a new meal; if the
+ * meal has changed since, the database refuses rather than overwriting it.
  */
 export async function saveFeedPlan(
   _prev: HorseAdminState,
@@ -268,23 +269,13 @@ export async function saveFeedPlan(
   if (!description) return { error: "Say what the horse is fed.", message: null };
 
   const supabase = await createClient();
-
-  const { error: retireError } = await supabase
-    .from("feed_plans")
-    .update({ active: false })
-    .eq("horse_id", horseId)
-    .eq("meal", meal)
-    .eq("active", true);
-
-  if (retireError) return { error: retireError.message, message: null };
-
-  const { error } = await supabase.from("feed_plans").insert({
-    horse_id: horseId,
-    meal,
-    description,
-    supplements: String(formData.get("supplements") ?? "").trim(),
-    special_instructions: String(formData.get("special_instructions") ?? "").trim(),
-    active: true,
+  const { error } = await supabase.rpc("set_feed_plan", {
+    p_horse: horseId,
+    p_meal: meal,
+    p_description: description,
+    p_supplements: String(formData.get("supplements") ?? ""),
+    p_special_instructions: String(formData.get("special_instructions") ?? ""),
+    p_replaces: String(formData.get("replaces") ?? "") || null,
   });
 
   if (error) return { error: error.message, message: null };
