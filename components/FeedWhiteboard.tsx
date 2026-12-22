@@ -65,6 +65,16 @@ function Items({ items }: { items: string[] }) {
   );
 }
 
+/** Under the meal it belongs to: this feed is not what it was a few days ago. */
+function Changed({ label }: { label?: string }) {
+  if (!label) return null;
+  return (
+    <span className="mt-1.5 block font-condensed text-[0.75rem] font-semibold uppercase tracking-[0.16em] text-accent-text">
+      {label}
+    </span>
+  );
+}
+
 function WallBoard({ rows, now }: { rows: BoardRow[]; now: Meal }) {
   const grid = "grid grid-cols-[236px_repeat(3,minmax(0,1fr))]";
 
@@ -118,6 +128,7 @@ function WallBoard({ rows, now }: { rows: BoardRow[]; now: Meal }) {
                       }`}
                     >
                       <Items items={row.meals[meal]} />
+                      <Changed label={row.changed[meal]} />
                     </div>
                   );
                 })}
@@ -212,6 +223,7 @@ function PhoneBoard({ rows, now }: { rows: BoardRow[]; now: Meal }) {
                   </span>
                   <span className="min-w-0 flex-1 font-sans text-[0.9375rem] font-semibold leading-snug text-ink">
                     <Items items={row.meals[meal]} />
+                    <Changed label={row.changed[meal]} />
                   </span>
                 </Link>
                 {notes.length > 0 && (

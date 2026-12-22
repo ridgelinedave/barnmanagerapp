@@ -371,6 +371,7 @@ in this app. Accessibility outranks the design system.
 | `npm run test:picker` | The barn's rider picker: the reasons, Other levels, hard rules, client status (in `verify`) |
 | `npm run test:student` | "Add a student": the client and the rider together, or neither (in `verify`) |
 | `npm run test:lessons` | Lesson types: worded from `config/barn.ts`, and nothing offered that the database refuses (in `verify`) |
+| `npm run test:feed` | The feed board's "Changed Tue": a replaced meal for three days, never a first plan (in `verify`) |
 | `node --env-file=.env.local scripts/learning-stream-seed.mjs` | Upload the launch learning videos to Stream (private, tus) and seed their module as a draft |
 | `node --env-file=.env.local scripts/learning-privacy-check.mjs` | Behavioural proof that learning video is private — run against a dev server |
 | `npm run demo:seed` | Walkthrough data (`-- --clean` to remove) |
