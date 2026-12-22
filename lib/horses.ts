@@ -3,6 +3,8 @@ import "server-only";
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseConfigured } from "@/lib/env";
+import { addBarnDays, barnToday, formatBarnDate } from "@/lib/dates";
+import { FEED_CHANGED_DAYS, changedMeals } from "@/lib/feed-board";
 import type { FeedPlan, Horse, HorseBasics, Meal, Rider } from "@/lib/types";
 
 /**
@@ -89,8 +91,8 @@ export async function listFeedPlans(horseId: string): Promise<FeedPlan[]> {
   return (data ?? []) as FeedPlan[];
 }
 
-/** One horse and every active meal it has a chart for. */
-export type HorseFeed = { horse: Horse; plans: FeedPlan[] };
+/** One horse, every active meal it has a chart for, and which changed lately. */
+export type HorseFeed = { horse: Horse; plans: FeedPlan[]; changed: Partial<Record<Meal, string>> };
 
 /**
  * The feed board, BY HORSE.
@@ -119,8 +121,30 @@ export async function feedBoardByHorse(): Promise<HorseFeed[]> {
     else byHorse.set(plan.horse_id, [plan]);
   }
 
+  // Only horses with a plan made inside the window can have a change,
+  // so the superseded plans are read for those alone (usually none).
+  const since = addBarnDays(barnToday(), -FEED_CHANGED_DAYS);
+  const barnDay = (timestamp: string) => formatBarnDate(new Date(timestamp));
+  const lately = [...byHorse]
+    .filter(([, list]) => list.some((plan) => barnDay(plan.created_at) >= since))
+    .map(([horseId]) => horseId);
+  const { data: superseded } = lately.length
+    ? await supabase
+        .from("feed_plans")
+        .select("horse_id, meal, created_at")
+        .eq("active", false)
+        .in("horse_id", lately)
+    : { data: [] };
+  const earlier = (superseded ?? []) as Pick<FeedPlan, "horse_id" | "meal" | "created_at">[];
+
   return ((horses ?? []) as Horse[]).map((horse) => ({
     horse,
+    changed: changedMeals(
+      byHorse.get(horse.id) ?? [],
+      earlier.filter((plan) => plan.horse_id === horse.id),
+      since,
+      barnDay,
+    ),
     plans: (byHorse.get(horse.id) ?? []).sort(
       (a, b) => MEAL_ORDER.indexOf(a.meal) - MEAL_ORDER.indexOf(b.meal),
     ),

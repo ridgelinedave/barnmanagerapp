@@ -55,8 +55,37 @@ export type BoardRow = {
   /** Shown beneath the name when the horse has a different barn name. */
   barnName: string | null;
   meals: Record<Meal, string[]>;
+  /** "Changed Tue" on a meal whose plan replaced another in the last few days. */
+  changed: Partial<Record<Meal, string>>;
   notes: BoardNote[];
 };
+
+/** How long the board marks a changed meal: today and the three days before. */
+export const FEED_CHANGED_DAYS = 3;
+
+/**
+ * The meals of one horse whose current plan REPLACED an earlier one on or
+ * after `since`, with the barn's day it happened. A meal's first plan is not a
+ * change: there was nothing to feed differently. `barnDay` turns a timestamp
+ * into the barn's ISO day.
+ */
+export function changedMeals(
+  active: Pick<FeedPlan, "meal" | "created_at">[],
+  earlier: Pick<FeedPlan, "meal" | "created_at">[],
+  since: string,
+  barnDay: (timestamp: string) => string,
+): Partial<Record<Meal, string>> {
+  const changed: Partial<Record<Meal, string>> = {};
+  for (const plan of active) {
+    const day = barnDay(plan.created_at);
+    if (day < since) continue;
+    const replaced = earlier.some(
+      (old) => old.meal === plan.meal && Date.parse(old.created_at) < Date.parse(plan.created_at),
+    );
+    if (replaced) changed[plan.meal] = day;
+  }
+  return changed;
+}
 
 export type RecentCareEntry = { event: CareEvent; daysAgo: number };
 
@@ -64,6 +93,11 @@ function whenLabel(daysAgo: number): string {
   if (daysAgo <= 0) return "today";
   if (daysAgo === 1) return "yesterday";
   return `${daysAgo} days ago`;
+}
+
+/** "Tue". An ISO day has no clock, so it is read at UTC noon. */
+function weekday(isoDate: string): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short" }).format(new Date(`${isoDate}T12:00:00Z`));
 }
 
 /** "Thu 22 Oct" — the barn's day, weekday first, no year. */
@@ -80,14 +114,14 @@ export function buildBoard({
   today,
   timezone,
 }: {
-  board: { horse: Horse; plans: FeedPlan[] }[];
+  board: { horse: Horse; plans: FeedPlan[]; changed: Partial<Record<Meal, string>> }[];
   recent: Map<string, RecentCareEntry[]>;
   /** Care whose due_next is today, by horse id. */
   dueToday: Map<string, CareEvent[]>;
   today: string;
   timezone: string;
 }): BoardRow[] {
-  return board.map(({ horse, plans }) => {
+  return board.map(({ horse, plans, changed }) => {
     const meals: Record<Meal, string[]> = { am: [], lunch: [], pm: [] };
     const notes: BoardNote[] = [];
 
@@ -134,6 +168,9 @@ export function buildBoard({
       name: horse.name,
       barnName: horse.barn_name && horse.barn_name !== horse.name ? horse.barn_name : null,
       meals,
+      changed: Object.fromEntries(
+        Object.entries(changed).map(([meal, day]) => [meal, `Changed ${weekday(day)}`]),
+      ),
       notes,
     };
   });
