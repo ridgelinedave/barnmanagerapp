@@ -39,6 +39,7 @@ import { BOARD_MEAL_LABELS, barnClockHHMM, currentMeal, type BoardRow } from "@/
 import type { Meal } from "@/lib/types";
 import { barn, featureEnabled } from "@/config/barn";
 import { CARE_TYPE_LABELS, type LessonInstance } from "@/lib/types";
+import { lessonSummary } from "@/lib/lesson-types";
 
 export const metadata = { title: "Home" };
 
@@ -350,7 +351,7 @@ export default async function HomePage() {
     weekday: formatBarnDayLabel(next.date).split(",")[0],
     day: String(Number(next.date.slice(-2))),
     time: formatTime(next.start_time),
-    detail: `${formatBarnDayLabel(next.date)} · ${next.type === "group" ? "Group" : "Private"} · ${next.duration_min} min`,
+    detail: `${formatBarnDayLabel(next.date)} · ${lessonSummary(next)}`,
   };
   const tiles: HomeTile[] =
     hasRiders && roleCanAccess(role, "/schedule") ? [lessonsTile(instances, today, failed.has("lessons"))] : [];

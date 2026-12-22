@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getViewer } from "@/lib/session";
-import { isLessonType } from "@/lib/types";
+import { isLessonLength, isLessonType, lessonSeats } from "@/lib/lesson-types";
 import { addBarnDays, barnToday } from "@/lib/dates";
 import { clientStatusProblem } from "@/lib/rider-picker";
 
@@ -272,7 +272,10 @@ export async function createOneOffInstance(
 
   if (!startTime) return { error: "Pick a start time.", message: null };
   if (!isLessonType(type)) return { error: "Pick a lesson type.", message: null };
-  if (![45, 60].includes(durationMin)) return { error: "Pick a valid duration.", message: null };
+  if (!isLessonLength(durationMin)) return { error: "Pick a valid duration.", message: null };
+  if (!Number.isInteger(maxRiders) || maxRiders < 1) {
+    return { error: "A lesson needs room for at least one rider.", message: null };
+  }
 
   const supabase = await createClient();
   const { error } = await supabase.from("lesson_instances").insert({
@@ -285,7 +288,7 @@ export async function createOneOffInstance(
     status: "scheduled",
     // A one-off with no level is open to any rider for backfill purposes.
     level_id: levelId || null,
-    max_riders: type === "private" ? 1 : Math.max(1, maxRiders),
+    max_riders: lessonSeats(type, maxRiders),
   });
 
   if (error) return { error: error.message, message: null };

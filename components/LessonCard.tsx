@@ -1,6 +1,7 @@
 import { Card, Chip, ChipRow } from "@/components/ui/primitives";
 import type { LessonInstance, LessonRider } from "@/lib/types";
 import { formatTime } from "@/lib/dates";
+import { lessonSummary } from "@/lib/lesson-types";
 
 /** Shared presentation for a lesson instance. Cards, never a table (SPEC §3.4). */
 export function LessonCard({
@@ -42,7 +43,7 @@ export function LessonCard({
           {formatTime(instance.start_time)}
         </span>
         <span className="text-caption text-muted">
-          {instance.duration_min} min · {instance.type === "private" ? "Private" : "Group"}
+          {lessonSummary(instance)}
         </span>
       </div>
 

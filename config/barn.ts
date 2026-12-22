@@ -356,8 +356,22 @@ export const barn = {
     },
   },
 
-  /** Lesson durations offered by the template wizard (Phase 1). */
-  lessons: { privateMin: 45, groupMin: 60 },
+  /**
+   * The lesson types this barn offers, in the order the forms list them.
+   * `minutes` and `maxRiders` are what the form starts with; both can be
+   * changed on the lesson, except seats on a `oneRider` type. The lengths a
+   * form offers are the ones used here.
+   *
+   * `key` is what the database stores (check constraint, 0036): a new KEY needs
+   * a migration, a new label or length (15 to 120, in fives) does not.
+   */
+  lessonTypes: [
+    { key: "private", label: "Private", minutes: 45, maxRiders: 1, oneRider: true },
+    { key: "group", label: "Group", minutes: 60, maxRiders: 4, oneRider: false },
+    // PLACEHOLDER maxRiders: Belle has not said how many ride at once. 1 until
+    // she does; it can be changed on each lesson meanwhile.
+    { key: "pony", label: "Pony program", minutes: 30, maxRiders: 1, oneRider: false },
+  ],
 
   /** Minutes before lesson start after which a cancellation no longer prompts backfill. */
   backfillCutoffMinutes: 120,

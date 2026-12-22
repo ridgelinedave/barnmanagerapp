@@ -8,6 +8,7 @@ import { Icon } from "@/components/ui/Icon";
 import { respondToOffer, type OfferState } from "@/app/(app)/lessons/actions";
 import { formatBarnDayLabel, formatTime } from "@/lib/dates";
 import type { BackfillOfferStatus, LessonInstance } from "@/lib/types";
+import { lessonTypeLabel } from "@/lib/lesson-types";
 
 /**
  * "A spot opened — Accept or Decline", and afterwards, what happened.
@@ -100,7 +101,7 @@ export function BackfillOfferCard({
               </p>
               <div className="mt-1.5">
                 <ChipRow>
-                  <Chip value={instance.type === "private" ? "Private" : "Group"} />
+                  <Chip value={lessonTypeLabel(instance.type)} />
                   <Chip value={`${instance.duration_min} min`} icon="clock" />
                 </ChipRow>
               </div>

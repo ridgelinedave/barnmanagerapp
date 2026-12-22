@@ -7,6 +7,7 @@ import { FormFeedback } from "@/components/ui/Field";
 import { cancelBooking, type CancelState } from "@/app/(app)/lessons/actions";
 import { formatTime, formatBarnDayLabel } from "@/lib/dates";
 import type { LessonInstance, LessonRider } from "@/lib/types";
+import { lessonTypeLabel } from "@/lib/lesson-types";
 
 /**
  * One upcoming lesson for one rider, with the family's cancel action.
@@ -73,7 +74,7 @@ export function ParentLessonCard({
           </p>
           <div className="mt-1.5">
             <ChipRow>
-              <Chip value={instance.type === "private" ? "Private" : "Group"} />
+              <Chip value={lessonTypeLabel(instance.type)} />
               <Chip value={`${instance.duration_min} min`} icon="clock" />
               {cancelled && (
                 <Chip

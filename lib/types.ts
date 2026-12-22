@@ -1,3 +1,5 @@
+import type { LessonType } from "@/lib/lesson-types";
+
 /** Shared domain types for the Phase 0 tables. */
 
 export const ROLES = ["admin", "staff", "parent"] as const;
@@ -147,13 +149,6 @@ export type Task = {
   completed_by: string | null;
 };
 
-export const LESSON_TYPES = ["private", "group"] as const;
-export type LessonType = (typeof LESSON_TYPES)[number];
-
-export function isLessonType(value: unknown): value is LessonType {
-  return typeof value === "string" && (LESSON_TYPES as readonly string[]).includes(value);
-}
-
 export type LessonTemplate = {
   id: string;
   created_at: string;
@@ -161,7 +156,7 @@ export type LessonTemplate = {
   weekday: number;
   /** HH:MM:SS, barn-local wall clock. */
   start_time: string;
-  duration_min: 45 | 60;
+  duration_min: number;
   type: LessonType;
   instructor_id: string | null;
   max_riders: number;

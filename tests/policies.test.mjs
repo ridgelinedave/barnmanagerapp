@@ -6764,6 +6764,116 @@ async function main() {
   }
 
   // ===========================================================================
+  // SET FEED PLAN (migration 0035) — one meal changed in one transaction.
+  // Its own horse, so no fixture chart is touched. The manage_horses flag is
+  // granted to the fixture staff profile and ALWAYS revoked.
+  // ===========================================================================
+  console.log("\n\n═══ set_feed_plan (0035) — one active plan, before and after ═══\n");
+  {
+    const TAG = "[policytest-0035]";
+    const setFlag = (on) => admin.from("profiles").update({ manage_horses: on }).eq("id", users.staff.profileId);
+    const horse = await admin.from("horses").insert({ name: `${TAG} ${Date.now()}`, owner_family_id: familyId }).select("id").single();
+    const horseId = horse.data?.id;
+    const plans = async () =>
+      (await admin.from("feed_plans").select("id, meal, description, active").eq("horse_id", horseId)).data ?? [];
+    const set = (client, description, replaces, meal = "am") =>
+      client.rpc("set_feed_plan", {
+        p_horse: horseId,
+        p_meal: meal,
+        p_description: description,
+        p_supplements: "",
+        p_special_instructions: "",
+        p_replaces: replaces,
+      });
+    try {
+      await setFlag(false);
+      const first = await set(admin, "1 scoop", null);
+      check("control: admin adds a meal", !first.error && (await plans()).length === 1, first.error?.message);
+      const second = await set(admin, "2 scoops", first.data);
+      let rows = await plans();
+      check(
+        "admin edits it: exactly one active plan, the new one",
+        rows.filter((p) => p.active).map((p) => p.id).join() === second.data && second.data !== first.data,
+        second.error?.message,
+      );
+      check("…and the old plan is kept, inactive", rows.find((p) => p.id === first.data)?.active === false);
+
+      const same = await set(admin, " 2 scoops ", second.data);
+      check("saved unchanged: the same plan, no history row", same.data === second.data && (await plans()).length === 2, same.error?.message);
+
+      const stale = await set(admin, "stale", first.data);
+      check("an edit of a plan already replaced is refused", (stale.error?.message ?? "").includes("changed while"), stale.error?.message);
+      const blind = await set(admin, "blind", null);
+      check("adding a meal that already has a plan is refused", (blind.error?.message ?? "").includes("changed while"), blind.error?.message);
+
+      // Two people save the same plan at the same moment: one wins, one is told.
+      const race = await Promise.all([set(admin, "race A", second.data), set(admin, "race B", second.data)]);
+      rows = await plans();
+      check(
+        "two simultaneous edits: one saved, one refused, one active plan",
+        race.filter((r) => !r.error).length === 1 && rows.filter((p) => p.active).length === 1,
+        race.map((r) => r.error?.message ?? "saved").join(" | "),
+      );
+      const current = rows.find((p) => p.active);
+
+      for (const [who, client] of [["staff without the flag", staff], ["the owning client", parent], ["anon", anon]]) {
+        const { error } = await set(client, `by ${who}`, current.id);
+        check(`${who} CANNOT change the feed chart`, error?.code === "42501" || blockedAtTheDoor(error), error ? `${error.code} ${error.message}` : "it saved");
+      }
+      check("…the plan is unchanged", (await plans()).find((p) => p.active)?.id === current.id && (await plans()).length === rows.length);
+
+      await setFlag(true);
+      const flagged = await set(staff, "by flagged staff", current.id);
+      check("staff WITH manage_horses CAN", !flagged.error && (await plans()).find((p) => p.active)?.id === flagged.data, flagged.error?.message);
+    } finally {
+      await setFlag(false);
+      if (horseId) await admin.from("horses").delete().eq("id", horseId);
+      check("cleanup: this section's horse and its plans are gone", (await plans()).length === 0);
+    }
+  }
+
+  // ===========================================================================
+  // LESSON TYPES (migration 0036) — pony, and lengths as a range. Inactive
+  // slots and 2099 lessons only: generation is never called here (it would
+  // materialise the barn's real slots); that it copies both values is shown by
+  // the generation section, and it names neither.
+  // ===========================================================================
+  console.log("\n\n═══ lesson types (0036) — pony, 15 to 120 minutes in fives ═══\n");
+  {
+    const made = { lesson_templates: [], lesson_instances: [] };
+    const insert = async (client, table, duration_min, type) => {
+      const base = { start_time: "05:50", duration_min, type, max_riders: 1 };
+      const row = table === "lesson_templates" ? { ...base, weekday: 1, active: false } : { ...base, date: "2099-07-06" };
+      const { data, error } = await client.from(table).insert(row).select("id");
+      if (data?.[0]) made[table].push(data[0].id);
+      return error?.code ?? "saved";
+    };
+    try {
+      for (const table of ["lesson_templates", "lesson_instances"]) {
+        for (const [min, type] of [[30, "pony"], [15, "pony"], [120, "group"], [45, "private"], [60, "group"]]) {
+          const got = await insert(admin, table, min, type);
+          check(`${table}: ${min} minutes, ${type} is accepted`, got === "saved", got);
+        }
+        for (const [min, type] of [[10, "pony"], [125, "group"], [32, "pony"], [30, "vaulting"]]) {
+          const got = await insert(admin, table, min, type);
+          check(`${table}: ${min} minutes, ${type} is refused by the check`, got === "23514", got);
+        }
+        for (const [who, client] of [["staff", staff], ["a client", parent]]) {
+          const got = await insert(client, table, 30, "pony");
+          check(`${table}: ${who} CANNOT add a pony lesson`, got === "42501", got);
+        }
+      }
+    } finally {
+      let left = 0;
+      for (const [table, ids] of Object.entries(made)) {
+        await admin.from(table).delete().in("id", ids);
+        left += ((await admin.from(table).select("id").in("id", ids)).data ?? []).length;
+      }
+      check("cleanup: this section's slots and lessons are gone", left === 0);
+    }
+  }
+
+  // ===========================================================================
   // STANDING GUARD — function exposure
   //
   // Data-driven from the migrations, so it covers functions added later without

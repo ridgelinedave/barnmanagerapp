@@ -9,6 +9,7 @@ import {
 } from "@/lib/ical";
 import { barnLocalToUtc } from "@/lib/dates";
 import { barn, featureEnabled } from "@/config/barn";
+import { lessonKindLabel } from "@/lib/lesson-types";
 
 /**
  * The calendar subscription feed: /api/ical/<token>.ics
@@ -140,7 +141,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ tok
         start,
         end,
         summary: isBarn
-          ? `${instance.type === "group" ? "Group" : "Private"} lesson`
+          ? lessonKindLabel(instance.type as string)
           : "Riding lesson",
         location: barn.name,
       });

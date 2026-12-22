@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState } from "react";
 import { Button } from "@/components/ui/Button";
 import { FormFeedback } from "@/components/ui/Field";
 import {
@@ -8,7 +8,8 @@ import {
   type TemplateState,
 } from "@/app/(app)/manage/lesson-templates/actions";
 import { WEEKDAY_NAMES } from "@/lib/dates";
-import { barn } from "@/config/barn";
+import { LessonLengthField, LessonSeatsField, useLessonShape } from "@/components/LessonTypeFields";
+import { LESSON_TYPE_DEFS } from "@/lib/lesson-types";
 import { NativeSelect } from "@/components/ui/Select";
 
 type Option = { id: string; name: string };
@@ -29,7 +30,7 @@ export function LessonTemplateForm({
     createLessonTemplate,
     { error: null, message: null },
   );
-  const [type, setType] = useState<"private" | "group">("private");
+  const shape = useLessonShape();
 
   return (
     <form action={formAction} className="flex flex-col gap-3">
@@ -66,12 +67,7 @@ export function LessonTemplateForm({
 
       <fieldset className="flex flex-col gap-2">
         <legend className="text-label font-medium text-ink">Lesson type</legend>
-        {(
-          [
-            ["private", "Private", `${barn.lessons.privateMin} minutes, one rider`],
-            ["group", "Group", `${barn.lessons.groupMin} minutes, several riders`],
-          ] as const
-        ).map(([value, label, hint]) => (
+        {LESSON_TYPE_DEFS.map(({ key: value, label, minutes, oneRider }) => (
           <label
             key={value}
             className="flex min-h-12 items-start gap-3 rounded-control border border-line bg-surface p-3"
@@ -80,49 +76,20 @@ export function LessonTemplateForm({
               type="radio"
               name="type"
               value={value}
-              defaultChecked={value === "private"}
-              onChange={() => setType(value)}
+              checked={shape.type === value}
+              onChange={() => shape.pickType(value)}
               className="mt-0.5 size-5 accent-[var(--accent)]"
             />
             <span className="min-w-0">
               <span className="block text-body font-semibold text-ink">{label}</span>
-              <span className="block text-caption text-muted">{hint}</span>
+              <span className="block text-caption text-muted">{oneRider ? `${minutes} minutes, one rider` : `${minutes} minutes`}</span>
             </span>
           </label>
         ))}
       </fieldset>
 
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="tpl-duration" className="text-label font-medium text-ink">
-          Length
-        </label>
-        <NativeSelect
-          id="tpl-duration"
-          name="duration_min"
-          defaultValue={String(barn.lessons.privateMin)}
-          className="min-h-12 w-full rounded-control border border-line bg-surface px-3 text-body text-ink"
-        >
-          <option value={barn.lessons.privateMin}>{barn.lessons.privateMin} minutes</option>
-          <option value={barn.lessons.groupMin}>{barn.lessons.groupMin} minutes</option>
-        </NativeSelect>
-      </div>
-
-      {/* Only meaningful for a group; a private is always one rider. */}
-      {type === "group" && (
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="tpl-max" className="text-label font-medium text-ink">
-            Maximum riders
-          </label>
-          <input
-            id="tpl-max"
-            name="max_riders"
-            type="number"
-            min={1}
-            defaultValue={4}
-            className="min-h-12 w-full rounded-control border border-line bg-surface px-3 text-body text-ink"
-          />
-        </div>
-      )}
+      <LessonLengthField id="tpl-duration" shape={shape} />
+      <LessonSeatsField id="tpl-max" shape={shape} />
 
       <div className="flex flex-col gap-1.5">
         <label htmlFor="tpl-instructor" className="text-label font-medium text-ink">
