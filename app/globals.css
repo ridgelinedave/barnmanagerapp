@@ -283,10 +283,11 @@ body {
 /*
  * From the desktop breakpoint the AppHeader is a light page header, not the
  * deep plane (the deep plane is only the sidebar's brand block there), so its
- * focus ring goes back to ink — gold on white is 2.19:1.
+ * focus ring goes back to ink — gold on white is 2.19:1. Not on the feed board,
+ * whose header is the deep plane at every width: it keeps the gold ring.
  */
 @media (min-width: 1024px) {
-  header[data-plane="deep"] :focus-visible {
+  header[data-plane="deep"]:not([data-header="board"]) :focus-visible {
     outline-color: var(--brand-ink);
   }
 }

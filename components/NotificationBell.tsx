@@ -37,7 +37,7 @@ export function BandBell({ unread }: { unread: number }) {
     </a>
   );
 }
-export function NotificationBell({ variant = "header" }: { variant?: "header" | "band" } = {}) {
+export function NotificationBell({ variant = "header" }: { variant?: "header" | "board" | "band" } = {}) {
   const [unread, setUnread] = useState(0);
 
   useEffect(() => {
@@ -83,19 +83,25 @@ export function NotificationBell({ variant = "header" }: { variant?: "header" | 
    * from the charcoal era and disappeared into the bar, and the badge was
    * `bg-accent` under `text-ink` — dark on dark. Fixed with the header, not
    * around it.
+   *
+   * From `lg` the page header is white, so the bell turns to ink, except on
+   * the feed board (`board`), whose header stays oxblood at every width: there
+   * the bell and its badge keep the phone's colours. Ink on that oxblood is
+   * about 1.1:1.
    */
+  const board = variant === "board";
   return (
     <a
       href="/notifications"
       aria-label={label}
-      className="relative -mr-1.5 inline-flex size-11 shrink-0 items-center justify-center rounded-control text-white lg:size-9 lg:text-ink"
+      className={`relative -mr-1.5 inline-flex size-11 shrink-0 items-center justify-center rounded-control text-white lg:size-9 ${board ? "lg:hover:bg-white/10" : "lg:text-ink"}`}
     >
       <Icon name="bell" className="size-6 lg:size-5" />
       {unread > 0 && (
         /* White carrying ink on the oxblood header (17:1), ink carrying white
            on the desktop's light page header. It was gold — gold is decorative
            only in this system, and a count is information. */
-        <span className="absolute right-0.5 top-1 min-w-5 rounded-chip bg-white px-1 text-center font-condensed text-micro leading-5 text-ink tabular-nums lg:-right-1 lg:top-0 lg:bg-ink lg:text-white">
+        <span className={`absolute right-0.5 top-1 min-w-5 rounded-chip bg-white px-1 text-center font-condensed text-micro leading-5 text-ink tabular-nums lg:-right-1 lg:top-0 ${board ? "" : "lg:bg-ink lg:text-white"}`}>
           {unread > 99 ? "99+" : unread}
         </span>
       )}
