@@ -21,6 +21,7 @@ import {
   PermissionRow,
   PersonSheetBody,
   RiderForm,
+  StudentForm,
 } from "@/components/TeamAdmin";
 import { InviteForm, InviteRow, InviteTableActions } from "@/components/InviteAdmin";
 import {
@@ -340,6 +341,10 @@ export default async function ManageTeamPage({
       {/* ------------------------------------------------------------------ */}
       <section className="flex flex-col gap-3">
         <SectionHeader title="Families and riders" count={`${familiesWithRiders.length}`} />
+
+        <SheetTrigger label="Add a student" title="New student">
+          <StudentForm families={families} levels={levels} />
+        </SheetTrigger>
 
         {familiesWithRiders.length === 0 ? (
           <EmptyState title="No families yet" />

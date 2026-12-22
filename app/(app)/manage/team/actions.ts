@@ -8,6 +8,7 @@ import { isPermissionFlag, isRole, type Role } from "@/lib/types";
 import { barn, featureEnabled } from "@/config/barn";
 import { issuePacketTo } from "@/lib/paperwork";
 import { endOfZonedDay } from "@/lib/academy-access";
+import { addStudent, isClientChoice } from "@/lib/add-student";
 import { MEDIA_BUCKETS, photoFromForm, photoProblem, removePhoto, uploadPhoto } from "@/lib/media";
 
 /**
@@ -331,6 +332,35 @@ export async function createRider(_prev: TeamState, formData: FormData): Promise
 
   revalidate();
   return OK("Rider added.");
+}
+
+/** A client and their rider in one step; see lib/add-student.ts. */
+export async function createStudent(_prev: TeamState, formData: FormData): Promise<TeamState> {
+  if (!(await requireAdmin())) return FAIL(DENIED);
+
+  const client = text(formData, "client");
+  if (!isClientChoice(client)) return FAIL("Say who the client is.");
+
+  const name = text(formData, "name");
+  const supabase = await createClient();
+  const result = await addStudent(supabase, {
+    client,
+    guardianName: text(formData, "guardian_name"),
+    familyId: text(formData, "family_id"),
+    name,
+    levelId: optional(formData, "level_id"),
+    dob: optional(formData, "dob"),
+  });
+
+  revalidate();
+  if (result.error !== null) return FAIL(result.error);
+
+  if (featureEnabled("studentPaperwork") && formData.get("issue_paperwork") === "on") {
+    const issued = await issuePacketTo(supabase, result.familyId);
+    if (issued.error) return OK(`${name} added. The paperwork could not be issued; try from Student paperwork.`);
+    return OK(`${name} added and paperwork issued.`);
+  }
+  return OK(`${name} added.`);
 }
 
 export async function updateRider(_prev: TeamState, formData: FormData): Promise<TeamState> {
