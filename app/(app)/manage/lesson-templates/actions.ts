@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getViewer } from "@/lib/session";
-import { isLessonType } from "@/lib/types";
+import { isLessonLength, isLessonType, lessonSeats } from "@/lib/lesson-types";
 
 export type TemplateState = { error: string | null; message: string | null };
 
@@ -36,9 +36,9 @@ export async function createLessonTemplate(
 
   if (!(weekday >= 1 && weekday <= 7)) return { error: "Pick a day.", message: null };
   if (!startTime) return { error: "Pick a start time.", message: null };
-  if (!isLessonType(type)) return { error: "Pick private or group.", message: null };
-  if (![45, 60].includes(durationMin)) return { error: "Pick a valid duration.", message: null };
-  if (!(maxRiders >= 1)) return { error: "A lesson needs room for at least one rider.", message: null };
+  if (!isLessonType(type)) return { error: "Pick a lesson type.", message: null };
+  if (!isLessonLength(durationMin)) return { error: "Pick a valid duration.", message: null };
+  if (!Number.isInteger(maxRiders) || maxRiders < 1) return { error: "A lesson needs room for at least one rider.", message: null };
 
   const supabase = await createClient();
   const { error } = await supabase.from("lesson_templates").insert({
@@ -46,7 +46,7 @@ export async function createLessonTemplate(
     start_time: startTime,
     duration_min: durationMin,
     type,
-    max_riders: type === "private" ? 1 : maxRiders,
+    max_riders: lessonSeats(type, maxRiders),
     instructor_id: instructorId || null,
     level_id: levelId || null,
     active: true,

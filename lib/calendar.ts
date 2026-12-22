@@ -7,6 +7,7 @@ import { formatBarnDate } from "@/lib/dates";
 import { addMonths, endOfMonth, startOfMonth } from "@/lib/month";
 import { CARE_TYPE_LABELS, EVENT_TYPE_LABELS } from "@/lib/types";
 import { barn } from "@/config/barn";
+import { lessonKindLabel } from "@/lib/lesson-types";
 
 /**
  * The calendar — three sources flattened into one shape.
@@ -111,7 +112,7 @@ async function loadCalendarBetween(
   const items: CalendarItem[] = [];
 
   for (const instance of scheduled) {
-    const kindLabel = instance.type === "group" ? "Group lesson" : "Private lesson";
+    const kindLabel = lessonKindLabel(instance.type);
     const names = namesByInstance.get(instance.id) ?? [];
     items.push({
       id: `lesson-${instance.id}`,

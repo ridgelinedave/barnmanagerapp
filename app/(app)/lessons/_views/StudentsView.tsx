@@ -15,6 +15,7 @@ import { riderPicker } from "@/lib/rider-picker";
 import { listAssignableProfiles, nameMap } from "@/lib/tasks";
 import { formatTime, WEEKDAY_NAMES } from "@/lib/dates";
 import { deleteLessonTemplate, setTemplateActive } from "@/app/(app)/manage/lesson-templates/actions";
+import { lessonSummary } from "@/lib/lesson-types";
 
 /**
  * Students — the weekly lesson pattern and who rides in it. The admin's first
@@ -75,10 +76,8 @@ export async function StudentsView() {
                     {formatTime(template.start_time)}
                   </span>
                   <span className="text-caption text-muted">
-                    {template.duration_min} min ·{" "}
-                    {template.type === "private"
-                      ? "Private"
-                      : `Group of ${template.max_riders}`}
+                    {lessonSummary(template)}
+                    {template.max_riders > 1 && ` · up to ${template.max_riders} riders`}
                   </span>
                 </div>
 

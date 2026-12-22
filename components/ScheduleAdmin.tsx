@@ -2,7 +2,9 @@
 
 import { useActionState } from "react";
 import { Button } from "@/components/ui/Button";
-import { FormFeedback } from "@/components/ui/Field";
+import { Field, FormFeedback, Select } from "@/components/ui/Field";
+import { LessonLengthField, LessonSeatsField, useLessonShape } from "@/components/LessonTypeFields";
+import { LESSON_TYPE_DEFS, type LessonType } from "@/lib/lesson-types";
 import {
   generateInstances,
   bookRider,
@@ -127,6 +129,7 @@ export function OneOffLessonForm({
   levels: Option[];
 }) {
   const [state, formAction, pending] = useActionState(createOneOffInstance, EMPTY);
+  const shape = useLessonShape();
 
   return (
     <form action={formAction} className="flex flex-col gap-3">
@@ -146,33 +149,24 @@ export function OneOffLessonForm({
       </div>
 
       <div className="flex gap-2">
-        <div className="flex flex-1 flex-col gap-1.5">
-          <label htmlFor="oneoff-type" className="text-label font-medium text-ink">
-            Type
-          </label>
-          <NativeSelect
-            id="oneoff-type"
-            name="type"
-            defaultValue="private"
-            className="min-h-12 w-full rounded-control border border-line bg-surface px-3 text-body text-ink"
-          >
-            <option value="private">Private</option>
-            <option value="group">Group</option>
-          </NativeSelect>
+        <div className="min-w-0 flex-1">
+          <Field label="Type" htmlFor="oneoff-type">
+            <Select
+              id="oneoff-type"
+              name="type"
+              value={shape.type}
+              onChange={(event) => shape.pickType(event.target.value as LessonType)}
+            >
+              {LESSON_TYPE_DEFS.map((type) => (
+                <option key={type.key} value={type.key}>
+                  {type.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
         </div>
-        <div className="flex flex-1 flex-col gap-1.5">
-          <label htmlFor="oneoff-duration" className="text-label font-medium text-ink">
-            Length
-          </label>
-          <NativeSelect
-            id="oneoff-duration"
-            name="duration_min"
-            defaultValue="45"
-            className="min-h-12 w-full rounded-control border border-line bg-surface px-3 text-body text-ink"
-          >
-            <option value="45">45 min</option>
-            <option value="60">60 min</option>
-          </NativeSelect>
+        <div className="min-w-0 flex-1">
+          <LessonLengthField id="oneoff-duration" shape={shape} />
         </div>
       </div>
 
@@ -215,20 +209,7 @@ export function OneOffLessonForm({
         </p>
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="oneoff-max" className="text-label font-medium text-ink">
-          Maximum riders
-        </label>
-        <input
-          id="oneoff-max"
-          name="max_riders"
-          type="number"
-          min={1}
-          defaultValue={1}
-          className="min-h-12 w-full rounded-control border border-line bg-surface px-3 text-body text-ink"
-        />
-        <p className="text-caption text-muted">Ignored for a private lesson, which is always one.</p>
-      </div>
+      <LessonSeatsField id="oneoff-max" shape={shape} />
 
       <Feedback state={state} />
 
